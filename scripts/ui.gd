@@ -53,6 +53,8 @@ var dlg_title: Label
 var dlg_txt: Label
 var dlg_portrait: TextureRect
 var dlg_plate: PanelContainer
+var dlg_card: PanelContainer
+var dlg_next: Polygon2D
 var hp_lbl: Label
 var modal: Control            # the one active overlay
 var _dim: Control
@@ -72,8 +74,11 @@ class Ornament extends Control:
 		resized.connect(queue_redraw)
 	var mx := 0.0   # the PanelContainer's content margins: this control is laid out INSIDE them,
 	var my := 0.0   # so draw outward by that much (iter-01 eval: hairline ran through the text)
+	var mr := -1.0  # right / bottom margins when they differ from left / top (-1 = same)
+	var mb := -1.0
 	func _draw() -> void:
-		var o := Vector2(-mx, -my); var full := size + Vector2(mx, my) * 2.0
+		var r_ := mx if mr < 0.0 else mr; var b_ := my if mb < 0.0 else mb
+		var o := Vector2(-mx, -my); var full := size + Vector2(mx + r_, my + b_)
 		var r := Rect2(o + Vector2(inset, inset), full - Vector2(inset, inset) * 2.0)
 		if r.size.x < 20 or r.size.y < 20: return
 		draw_rect(r, Color(col, 0.55), false, 1.0)
@@ -119,6 +124,8 @@ func _framed(p: PanelContainer, style: StyleBoxFlat = null) -> PanelContainer:
 	p.add_theme_stylebox_override("panel", st)
 	var o := Ornament.new()
 	o.mx = st.content_margin_left; o.my = st.content_margin_top
+	o.mr = st.content_margin_right; o.mb = st.content_margin_bottom
+	o.name = "Ornament"
 	p.add_child(o)
 	return p
 
@@ -208,12 +215,12 @@ func _build_hud() -> void:
 
 	# --- bottom-left: Plea gauge (thin, gold) over a long slim health bar + "hp / max" ---
 	var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 8)
-	hv.position = Vector2(44, 1080 - 104)
+	hv.position = Vector2(44, 1080 - 114)
 	root.add_child(hv)
 	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 12)
 	hv.add_child(prow)
-	var pl := _lbl("PLEA", FONT_HEAD, 26, GOLD, 6)
-	pl.custom_minimum_size = Vector2(84, 0)
+	var pl := _lbl("PLEA", FONT_HEAD, 34, GOLD, 6)   # round 3: >= 20 px glyphs (textcheck)
+	pl.custom_minimum_size = Vector2(104, 0)
 	prow.add_child(pl)
 	plea_bar = _bar(290, 14, GOLD, GOLD_HI)
 	var pbg := StyleBoxFlat.new(); pbg.bg_color = Color(0.30, 0.22, 0.12, 0.95)   # visible empty track
@@ -303,17 +310,32 @@ func _build_dialogue(root: Control) -> void:
 	dlg_box.add_child(dlg_portrait)
 	var box := PanelContainer.new()
 	# Hades sets the spoken line as dark ink on a light parchment card (readable over any scene)
+	# Round 3 (sean msg 37883 "shift it down a little so it's aligned"): the text block is centred in the
+	# space between the nameplate's lower edge and the card's lower edge (_fit_card sets the top margin
+	# from the plate's real height), 44 px left inset, room on the right for the continue mark.
 	var bs := _slate(0.97, GOLD, 3, 30)
 	bs.bg_color = Color(0.93, 0.89, 0.80, 0.97)
+	bs.content_margin_left = 44; bs.content_margin_right = 66
+	bs.content_margin_top = 58; bs.content_margin_bottom = 20
 	_framed(box, bs)
 	box.position = Vector2(830, 800)
-	box.custom_minimum_size = Vector2(1000, 168)
+	box.custom_minimum_size = Vector2(1040, 200)
 	dlg_box.add_child(box)
+	dlg_card = box
 	dlg_txt = _lbl("", FONT_BOLD, 32, Color(0.13, 0.09, 0.08), 0)
 	dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dlg_txt.custom_minimum_size = Vector2(930, 108)
+	dlg_txt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	dlg_txt.custom_minimum_size = Vector2(930, 116)
 	dlg_txt.add_theme_constant_override("line_spacing", 4)
 	box.add_child(dlg_txt)
+	# continue mark: a small gold-brown arrow, bottom-right inside the card, gently pulsing
+	dlg_next = Polygon2D.new()
+	dlg_next.polygon = PackedVector2Array([Vector2(0, 0), Vector2(20, 12), Vector2(0, 24)])
+	dlg_next.color = Color(0.55, 0.30, 0.12)
+	dlg_box.add_child(dlg_next)
+	var nt := dlg_next.create_tween().set_loops()
+	nt.tween_property(dlg_next, "modulate:a", 0.35, 0.6)
+	nt.tween_property(dlg_next, "modulate:a", 1.0, 0.6)
 	dlg_plate = PanelContainer.new()
 	var ps := _slate(0.98, GOLD_HI, 2, 12)
 	ps.bg_color = Color(0.42, 0.08, 0.07, 0.98)
@@ -325,8 +347,28 @@ func _build_dialogue(root: Control) -> void:
 	dlg_plate.add_child(pv)
 	dlg_who = _lbl("", FONT_HEAD, 36, Color(1.0, 0.95, 0.85), 6)
 	pv.add_child(dlg_who)
-	dlg_title = _lbl("", FONT_SC, 24, GOLD_HI, 4)
+	dlg_title = _lbl("", FONT_SC, 34, GOLD_HI, 4)   # round 3: small caps >= 34 px (textcheck >= 20 px glyphs)
 	pv.add_child(dlg_title)
+	_fit_card.call_deferred()
+
+## Centre the text between the nameplate's lower edge and the card's lower edge: top margin = how far
+## the plate overlaps the card + 20 px; bottom margin 20 px. Also places the continue mark.
+func _fit_card() -> void:
+	if dlg_card == null or dlg_plate == null: return
+	var st := dlg_card.get_theme_stylebox("panel") as StyleBoxFlat
+	if st == null: return
+	var pb := dlg_plate.position.y + dlg_plate.get_combined_minimum_size().y
+	var mt := clampf(pb - dlg_card.position.y + 20.0, 30.0, 96.0)
+	if absf(st.content_margin_top - mt) > 0.5:
+		st.content_margin_top = mt
+		var o := dlg_card.get_node_or_null("Ornament")
+		if o: o.set("my", mt); o.queue_redraw()
+		var need := mt + 116.0 + st.content_margin_bottom
+		dlg_card.custom_minimum_size.y = maxf(200.0, need)
+		dlg_card.reset_size()
+	if dlg_next:
+		var r := Rect2(dlg_card.position, dlg_card.get_combined_minimum_size().max(dlg_card.size))
+		dlg_next.position = Vector2(r.end.x - 48.0, r.end.y - 46.0)
 
 ## Round 3 (sean msg 37934): each speaker has a portrait per context (talk / offer / upgrade / trade / reach),
 ## like Hades swaps a character's pose by situation. Falls back to the talk portrait.
@@ -413,6 +455,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	var ps := dlg_plate.get_theme_stylebox("panel") as StyleBoxFlat
 	if ps: ps.bg_color = Color(sp.col.darkened(0.62), 0.98)
 	dlg_txt.text = text
+	_fit_card.call_deferred()
 	var tex := _portrait(who, ctx)
 	dlg_portrait.texture = tex
 	dlg_portrait.visible = tex != null
@@ -439,7 +482,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	# Interact / attack skips the current line (like advancing a Hades conversation)
 	if dlg_box and dlg_box.visible and modal == null:
-		if e.is_action_pressed("interact") or e.is_action_pressed("attack"):
+		if e.is_action_pressed("interact") or e.is_action_pressed("attack") or e.is_action_pressed("ui_accept"):
 			hide_dialogue()
 			get_viewport().set_input_as_handled()
 
@@ -572,14 +615,14 @@ func show_boons(choices: Array, god: String) -> void:
 	ban.add_child(bv)
 	var t := _lbl("BOONS OF %s" % god.to_upper(), FONT_HEAD, 48, Color(1, 0.95, 0.85), 8)
 	bv.add_child(t)
-	var ep := _lbl(String(sp.title), FONT_SC, 24, gcol.lightened(0.35), 5)
+	var ep := _lbl(String(sp.title), FONT_SC, 34, gcol.lightened(0.35), 5)
 	bv.add_child(ep)
 	if quote != "":
 		var q := _lbl("“%s”" % quote, FONT_BODY, 27, BONE, 5)
 		q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		q.custom_minimum_size = Vector2(1180, 0)
 		col.add_child(q)
-	var ch := _lbl("Choose one:", FONT_SC, 26, GOLD, 5)
+	var ch := _lbl("Choose one:", FONT_SC, 34, GOLD, 5)
 	col.add_child(ch)
 	var first: Button = null
 	for i in choices.size():
@@ -617,9 +660,9 @@ func _boon_card(c, gcol: Color) -> Button:
 	var nm := _lbl(String(c.boon.name), FONT_HEAD, 36, rcol, 6)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(nm)
-	var tag := _lbl(rar.to_upper(), FONT_SC, 24, rcol, 5)
+	var tag := _lbl(rar.to_upper(), FONT_SC, 34, rcol, 5)
 	top.add_child(tag)
-	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 25, GOLD, 4)
+	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 34, GOLD, 4)
 	v.add_child(sl)
 	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 28, BONE, 5)
 	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -947,7 +990,9 @@ func show_options() -> void:
 
 func show_controls() -> void:
 	var v := _open_modal("Controls", "controls", 1000.0)
-	_para(v, "Move: WASD / Left stick\nAttack: J / Left-click / Gamepad X\nSpecial: K / Gamepad Y\nCast (clay shard): L / Right-click / Gamepad B\nDash (2 charges, i-frames): Space / Shift / Gamepad RB\nPlea (super): U / Gamepad LB\nInteract / skip line: E / Gamepad A\nPause: Esc / Start\n\nShards lodge in enemies — walk over them to reclaim.", BONE, 26)
+	_para(v, "Move: WASD / Left stick\nAttack: J / Left-click / Gamepad X\nSpecial: K / Gamepad Y\nCast (clay shard): L / Right-click / Gamepad B\nDash (2 charges, i-frames): Space / Shift / Gamepad RB\nPlea (super): U / Gamepad LB\nInteract / skip line: E / Enter / Gamepad A\nPause: Esc / Start\n\nShards lodge in enemies — walk over them to reclaim.", BONE, 26)
+	# round 3 (SIDE A, A1 credits): the two credit lines the licences ask for; CREDITS.md has the full list
+	_para(v, "Characters: Quaternius (CC0)     Fonts: Fira Sans, Alegreya SC (OFL)\nMusic: Stable Audio Open Small, powered by Stability AI", GOLD, 24)
 	var b := _btn(v, "Back", func(): _close_modal_to_prev()); b.custom_minimum_size = Vector2(930, 60)
 	_focus_first(v)
 

@@ -17,6 +17,7 @@ var oath_pos := Vector3(7, 0, -3)
 var _nodes := []
 var _prompt := ""
 var _ananke_yaw0 := 0.0
+var _was_talking := false
 const TALK_R := 3.0     # stand this close to Ananke to talk ([E])
 const LOOK_R := 4.0     # she turns toward you inside this radius
 
@@ -122,8 +123,11 @@ func _process(_dt: float) -> void:
 	if np != _prompt:
 		_prompt = np
 		if ui: ui.set_prompt(_prompt_text(np))
-	if np != "" and Input.is_action_just_pressed("interact"):
+	# the E that closes a conversation line must not also open the wheel / ledger / door / a new line
+	var talking: bool = ui != null and ui.get("dlg_box") != null and ui.dlg_box.visible
+	if np != "" and Input.is_action_just_pressed("interact") and not talking and not _was_talking:
 		_activate(np)
+	_was_talking = talking
 
 ## Ananke turns her head-and-shoulders toward the player when near (eased, limited to +-60 deg so she
 ## stays at her wheel), and back to the wheel when they walk off.

@@ -470,8 +470,11 @@ func _dress_npc(k: String) -> void:
 			attach("spine_03", _glow_part(Clay._box(Vector3(0.02, 0.3, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0.05, 0.0, 0.16), Vector3(0, 0, 18))   # crack
 
 # --- animation --------------------------------------------------------------
+## Round 3 (SIDE A note): a frame clock, not the wall clock, so fights play the same at any machine speed
+## (and the fixed-fps test run gives the same shots for the same commit).
+var _clock := 0.0
 func _now() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return _clock
 
 func _play(a: String, blend := 0.15, spd := 1.0) -> void:
 	if ap == null or not ap.has_animation(a): return
@@ -513,6 +516,7 @@ func busy() -> bool:
 	return _now() < _busy_until
 
 func _process(_dt: float) -> void:
+	_clock += _dt
 	if dead or ap == null: return
 	if busy(): return
 	var p := get_parent()
