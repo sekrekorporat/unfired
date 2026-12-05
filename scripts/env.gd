@@ -10,7 +10,8 @@ const BIOMES := {
 	"ash":   {"name":"Ash Terraces", "floor":Color(0.34,0.33,0.28), "grout":Color(0.08,0.07,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.30,0.29,0.25), "trim":Color(0.50,0.58,0.30), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.42,0.40,0.32), "sun":Color(1.0,0.80,0.55), "fog":Color(0.30,0.20,0.12), "weather":"ash", "glow_amt":0.35},
 	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30},
 	"heart": {"name":"Heart of the Kiln", "floor":Color(0.13,0.10,0.10), "grout":Color(0.03,0.01,0.01), "glow":Color(1.0,0.52,0.10), "wall":Color(0.18,0.10,0.09), "trim":Color(0.92,0.62,0.22), "abyss":Color(1.0,0.32,0.04), "amb":Color(0.42,0.20,0.16), "sun":Color(1.0,0.58,0.36), "fog":Color(0.32,0.08,0.03), "weather":"embers", "glow_amt":1.0},
-	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.29,0.22,0.21), "grout":Color(0.10,0.05,0.05), "glow":Color(1.0,0.72,0.35), "wall":Color(0.30,0.19,0.24), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.52,0.36,0.40), "sun":Color(1.0,0.78,0.55), "fog":Color(0.16,0.08,0.18), "weather":"motes", "glow_amt":0.15},
+	# round 3 P3 (palette: mean red of 01_hub <= 80; pass 1 measured 86): hub floor and ambient a little less red
+	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.26,0.22,0.22), "grout":Color(0.10,0.05,0.05), "glow":Color(1.0,0.72,0.35), "wall":Color(0.30,0.19,0.24), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.46,0.36,0.42), "sun":Color(1.0,0.78,0.55), "fog":Color(0.16,0.08,0.18), "weather":"motes", "glow_amt":0.15},
 }
 
 static func biome_for(idx: int, type: String) -> String:
