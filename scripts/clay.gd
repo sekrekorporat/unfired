@@ -63,12 +63,26 @@ static var _ink_face_sh: Shader = null
 static func ink_face(w: float, w_face := 0.0022) -> ShaderMaterial:
 	if _ink_face_sh == null:
 		_ink_face_sh = Shader.new()
-		_ink_face_sh.code = "shader_type spatial;\nrender_mode unshaded, cull_front;\nuniform vec4 ink_col : source_color = vec4(0.045, 0.02, 0.025, 1.0);\nuniform float w = 0.008;\nuniform float w_face = 0.0022;\nvoid vertex() { VERTEX += NORMAL * mix(w_face, w, COLOR.r); }\nvoid fragment() { ALBEDO = ink_col.rgb; }\n"
+		_ink_face_sh.code = "shader_type spatial;\nrender_mode unshaded, cull_front;\nuniform vec4 ink_col : source_color = vec4(0.045, 0.02, 0.025, 1.0);\nuniform float w = 0.008;\nuniform float w_face = 0.0022;\nvoid vertex() { VERTEX += NORMAL * mix(w_face, w, COLOR.r); }\nvoid fragment() { if (COLOR.a < 0.5) discard; ALBEDO = ink_col.rgb; }\n"
 	var m := ShaderMaterial.new()
 	m.shader = _ink_face_sh
 	m.set_shader_parameter("ink_col", INK)
 	m.set_shader_parameter("w", w)
 	m.set_shader_parameter("w_face", w_face)
+	return m
+
+## Round 5 (spec 5 M1.2): the sculpted body of a robed speaker with its legs cut away below mid-thigh (vertex
+## alpha 0 there, written by ClayRig._face_mask), toon-shaded like the duplicated outfit materials.
+static var _cut_sh: Shader = null
+static func cut_body(tex: Texture2D, tint: Color, ink_pass: Material) -> ShaderMaterial:
+	if _cut_sh == null:
+		_cut_sh = Shader.new()
+		_cut_sh.code = "shader_type spatial;\nrender_mode diffuse_toon, specular_toon;\nuniform vec4 tint : source_color = vec4(1.0);\nuniform sampler2D tex : source_color, hint_default_white;\nvoid fragment() { if (COLOR.a < 0.5) discard; ALBEDO = texture(tex, UV).rgb * tint.rgb; ROUGHNESS = 0.8; SPECULAR = 0.3; RIM = 0.45; RIM_TINT = 0.5; }\n"
+	var m := ShaderMaterial.new()
+	m.shader = _cut_sh
+	m.set_shader_parameter("tint", tint)
+	if tex: m.set_shader_parameter("tex", tex)
+	m.next_pass = ink_pass
 	return m
 
 ## Glowing glaze / kiln-crack material (emissive, no outline).

@@ -32,6 +32,12 @@ const Q_FR := "res://art/chars/q/outfits/Female_Ranger.gltf"
 const Q_MR := "res://art/chars/q/outfits/Male_Ranger.gltf"
 const Q_KINDS := ["player", "ananke", "boreas", "hephaestus", "demeter", "nyx", "charon", "hades"]
 var q_on := false
+## Round 5 (spec 5 M1.2): robed standing speakers hide the sculpted legs from mid-thigh down (vertex alpha 0,
+## discarded by the body / outfit / ink materials), so no knee or shin can poke through the rigid skirt as skin.
+var hide_legs := false
+var _body_top := 1.8
+const LEG_CUT := 0.42   # share of the body height: below it the legs are hidden (mid-thigh; the skirt starts at the hip)
+const ROBED := ["ananke", "boreas", "demeter", "nyx", "charon"]
 
 func build(k: String) -> void:
 	kind = k
@@ -44,6 +50,7 @@ func build(k: String) -> void:
 		if ap.has_animation(a):
 			ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
 	q_on = k in Q_KINDS and ResourceLoader.exists(Q_BASE_M)
+	hide_legs = q_on and k in ROBED
 	match k:
 		"player": _dress_player()
 		"lunger": _dress_lunger()
@@ -75,6 +82,10 @@ func _q_body(female: bool, tint: Color, hair: Array = [], hair_col := Color(0.15
 		if sk:
 			for i in sk.get_bind_count():
 				if sk.get_bind_name(i) == "Head": head_bind = sk.get_bind_pose(i)
+	var tops := 0.0
+	for m0 in meshes:
+		if (m0 as MeshInstance3D).skin: tops = maxf(tops, (m0 as MeshInstance3D).mesh.get_aabb().end.y)
+	if tops > 0.0: _body_top = tops
 	for m0 in meshes:
 		var m := m0 as MeshInstance3D
 		var xf := Transform3D.IDENTITY
@@ -104,17 +115,20 @@ func _q_body(female: bool, tint: Color, hair: Array = [], hair_col := Color(0.15
 
 ## Round 4 (spec 4 M1.4): vertex colour R = 0 on the head, 1 below the neck (rest-pose height, from the mesh's own
 ## top), read by Clay.ink_face so the face gets a fine outline. Keeps bones/weights (still skinned).
-func _face_mask(m: MeshInstance3D) -> void:
+func _face_mask(m: MeshInstance3D, top := -1.0, rgb_one := false) -> void:
 	var src := m.mesh as ArrayMesh
 	if src == null: return
-	var top: float = src.get_aabb().end.y
+	if top <= 0.0: top = src.get_aabb().end.y
 	var out := ArrayMesh.new()
 	for si in src.get_surface_count():
 		var arr := src.surface_get_arrays(si)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var col := PackedColorArray(); col.resize(v.size())
 		for i in v.size():
-			col[i] = Color(1.0 - smoothstep(top * 0.855, top * 0.885, v[i].y), 1, 1, 1)
+			var a := 1.0
+			if hide_legs and v[i].y < top * LEG_CUT: a = 0.0
+			var r := 1.0 if rgb_one else 1.0 - smoothstep(top * 0.855, top * 0.885, v[i].y)
+			col[i] = Color(r, 1, 1, a)
 		arr[Mesh.ARRAY_COLOR] = col
 		for c in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
 			arr[c] = null   # glTF extra channels the materials never read (re-adding them needs their format bits)
@@ -140,6 +154,7 @@ func _q_garment(path: String, parts: Array, tint: Color) -> void:
 			if String(m.name).contains(pt): hit = true
 		if not hit or m.skin == null: continue
 		m.get_parent().remove_child(m); m.owner = null
+		if hide_legs: _face_mask(m, _body_top, true)   # round 5: outfit legs hidden under the skirt too
 		for si in m.mesh.get_surface_count():
 			var src := m.get_active_material(si)
 			var nm := String(src.resource_name) if src else ""
@@ -153,6 +168,12 @@ func _q_garment(path: String, parts: Array, tint: Color) -> void:
 				d.albedo_color = tint
 				d.grow = true; d.grow_amount = 0.03   # the CC0 outfits fit a slimmer body than the hero base (round 3: 0.022 let skin poke through Boreas' shirt)
 				d.next_pass = Clay.ink(0.03)
+				if hide_legs:
+					d.vertex_color_use_as_albedo = true
+					d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; d.alpha_scissor_threshold = 0.5
+					var ik := d.next_pass as StandardMaterial3D
+					ik.vertex_color_use_as_albedo = true
+					ik.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR; ik.alpha_scissor_threshold = 0.5
 				m.set_surface_override_material(si, d)
 		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
 	q.free()
@@ -182,6 +203,8 @@ func _q_mats(m: MeshInstance3D, tint: Color, hair_col: Color, clay: bool) -> voi
 				d.albedo_color = tint
 				d.next_pass = Clay.ink_face(0.008)   # round 4: thin ink on the face (no black line by the mouth)
 			mt = d
+			if hide_legs and not is_hair and not is_eye:
+				mt = Clay.cut_body(d.albedo_texture, tint, d.next_pass)
 		else:
 			mt = src
 		m.set_surface_override_material(si, mt)
@@ -233,11 +256,16 @@ func _dress_player() -> void:
 	_q_garment(Q_MR, ["Body", "Bracer"], Color(0.30, 0.78, 0.80))   # teal-glazed tunic + bracers
 	var glaze := Clay.mat(Color(0.16, 0.52, 0.56), 0.8)
 	var dark := Clay.mat(Color(0.12, 0.10, 0.12), 0.6)
-	# sash across the chest + belt
-	attach("spine_02", _part(Clay._box(Vector3(0.5, 0.09, 0.30)), glaze, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, 32)), Vector3(0, 0.02, 0.0))
-	attach("pelvis", _part(Clay._cyl(0.2, 0.22, 0.12), glaze), Vector3(0, 0.06, 0))
-	# short clay skirt (chiton) – lathe
-	attach("pelvis", Clay.pot([Vector2(0.0,0.1), Vector2(0.2,0.1), Vector2(0.25,-0.1), Vector2(0.3,-0.3), Vector2(0.0,-0.3)], glaze), Vector3(0, 0.0, 0))
+	# round 5 (spec 5 M1.6): the cyan sash box across the chest (the "flat cyan slab") is gone. A closed tunic: a
+	# tunic-coloured filler inside the outfit closes the lace gaps where the clay body showed as 20+ small holes,
+	# a leather belt (0.10 m) at the waist, and the short skirt gets folds in a darker glaze.
+	var tunic := Clay.mat(Color(0.14, 0.50, 0.30), 0.6, false)
+	attach("spine_02", _part(Clay._sph(1.0), tunic, Vector3.ZERO, Vector3(0.165, 0.2, 0.115)), Vector3(0, 0.06, 0.012))
+	attach("spine_03", _part(Clay._sph(1.0), tunic, Vector3.ZERO, Vector3(0.175, 0.15, 0.12)), Vector3(0, 0.0, 0.015))
+	var leather := Clay.mat(Color(0.36, 0.22, 0.13), 0.5, true, 0.006)
+	attach("pelvis", _part(Clay._cyl(0.205, 0.215, 0.10, 24), leather), Vector3(0, 0.07, 0))
+	attach("pelvis", _part(Clay._box(Vector3(0.07, 0.07, 0.02)), Clay.mat(Color(0.80, 0.62, 0.30), 0.9, true, 0.004)), Vector3(0, 0.07, 0.215))   # buckle
+	attach("pelvis", _skirt([Vector2(0.0,0.06), Vector2(0.205,0.06), Vector2(0.25,-0.1), Vector2(0.31,-0.3), Vector2(0.0,-0.3)], Color(0.12, 0.42, 0.44), 0.8, 12, 0.10, 0.02), Vector3(0, 0.0, 0))
 	# ember heart (kiln-crack in the chest)
 	attach("spine_03", _glow_part(Clay._sph(0.06), Color(1.0, 0.55, 0.15), 4.0), Vector3(0.0, -0.02, 0.13))
 	# ember crown: 5 flame-tongues
@@ -376,12 +404,13 @@ func _dress_ananke() -> void:
 	_q_body(true, Color(0.95, 0.90, 0.86), ["Hair_Long"], Color(0.86, 0.84, 0.80))
 	var robe := Clay.mat(Color(0.20, 0.16, 0.36), 0.75)
 	var gold := Clay.mat(Color(0.92, 0.72, 0.32), 0.9)
-	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
-	attach("pelvis", _part(Clay._cyl(0.47, 0.5, 0.05, 20), gold), Vector3(0, -0.9, 0))
-	_leg_cloth(robe)   # round 3: knees poked through her skirt as skin patches
+	attach("pelvis", _skirt([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], Color(0.20, 0.16, 0.36)), Vector3(0, 0, 0))
+	var band := _part(TorusMesh.new(), gold); (band.mesh as TorusMesh).inner_radius = 0.463; (band.mesh as TorusMesh).outer_radius = 0.487
+	attach("pelvis", band, Vector3(0, -0.84, 0))
+	if not hide_legs: _leg_cloth(robe)   # round 3: knees poked through her skirt as skin patches (round 5: legs hidden)
 	if not q_on: attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
 	_eyes(Color(1.0, 0.85, 0.45), 3.0)
-	attach("Head", _glow_part(Clay._cyl(0.2, 0.2, 0.015, 20), Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
+	attach("Head", _halo(0.2, Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
 	if not q_on: attach("spine_03", _part(Clay._box(Vector3(0.44, 0.05, 0.3)), gold), Vector3(0, 0.08, 0))
 	_q_garment(Q_FP, ["Body"], Color(0.42, 0.36, 0.78))
 	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
@@ -426,12 +455,58 @@ func _lap(robe: Material, fold: Material) -> void:
 	for x in [-0.07, 0.065]:   # two folds running down the lap
 		attach("thigh_l", _part(Clay._cyl(0.016, 0.022, L * 0.8, 10), fold), mid + Vector3(x, -0.02, 0.118))
 
+## Round 5 (spec 5 M1.1/M1.3): a skirt with folds. The lathe profile (radius, height; walked like Clay.lathe) gets
+## `folds` ridges around (every 360/folds deg; 12 -> 6 on the visible half), growing from 0 at the waist to `amp` of
+## the radius at the hem, ridges one tone and valleys `shade` darker (vertex colour), an uneven hem (+-hem_jit m) and
+## NO ink pass (round 4's black slashes were the outline catching the inner edges and the leg tubes).
+func _skirt(profile: Array, col: Color, rim := 0.75, folds := 12, amp := 0.09, hem_jit := 0.035, shade := 0.12, seg := 96) -> MeshInstance3D:
+	var pr := PackedVector2Array(profile)
+	if pr.size() > 1 and pr[pr.size() - 1].y < pr[0].y: pr.reverse()
+	var ytop := pr[pr.size() - 1].y; var ybot := pr[0].y
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	var ph := 0.7
+	for i in pr.size() - 1:
+		var a := pr[i]; var b := pr[i + 1]
+		for sgi in seg:
+			var t0 := TAU * float(sgi) / seg
+			var t1 := TAU * float(sgi + 1) / seg
+			var q := []
+			for pt in [[a, t0], [a, t1], [b, t0], [b, t1]]:
+				var v: Vector2 = pt[0]; var t: float = pt[1]
+				var k := clampf((ytop - v.y) / max(ytop - ybot, 0.01), 0.0, 1.0)   # 0 waist .. 1 hem
+				var w := cos(folds * t + ph)
+				var r := v.x * (1.0 + amp * k * w) if v.x > 0.03 else v.x
+				var y := v.y
+				if k > 0.9 and v.x > 0.03: y += hem_jit * (0.6 * sin(3.0 * t + 1.3) + 0.4 * sin(7.0 * t + 0.4))
+				var c := 1.0 - shade * k * (0.5 - 0.5 * w)
+				q.append([Vector3(cos(t) * r, y, sin(t) * r), Color(c, c, c, 1)])
+			for idx in [0, 1, 2, 1, 3, 2]:
+				st.set_color(q[idx][1]); st.add_vertex(q[idx][0])
+	st.generate_normals()
+	var m := Clay.mat(col, rim, false)
+	m.vertex_color_use_as_albedo = true
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return Clay._mi(st.commit(), m)
+
+## Round 5 (spec 5 M1.4): a halo ring (inner 74 % open) instead of a filled disc.
+func _halo(r: float, c: Color, e: float) -> MeshInstance3D:
+	var t := TorusMesh.new(); t.inner_radius = r * 0.74; t.outer_radius = r; t.rings = 48; t.ring_segments = 10
+	var mi := _part(t, Clay.glow(c, e))
+	glows.append(mi)
+	return mi
+
 func _robe(robe: Material, trim: Material, flare := 0.46, hood := true) -> void:
-	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
-	attach("pelvis", _part(Clay._cyl(flare+0.01, flare+0.04, 0.05, 20), trim), Vector3(0, -0.9, 0))
+	var rc: Color = (robe as StandardMaterial3D).albedo_color
+	attach("pelvis", _skirt([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], rc), Vector3(0, 0, 0))
+	# round 5: the trim band became a thin gold line just above the uneven hem (a flat 20-sided ring cut the folds)
+	var band := _part(TorusMesh.new(), trim); (band.mesh as TorusMesh).inner_radius = flare * 1.005; (band.mesh as TorusMesh).outer_radius = flare * 1.005 + 0.022
+	attach("pelvis", band, Vector3(0, -0.84, 0))
 	# round 3: the rigid skirt cannot follow a stride or a seat, so knees and shins poked through it as skin
-	# patches (Ananke, Boreas) and Hades' thighs came out bare when seated: robe-coloured cloth on each leg
-	_leg_cloth(robe)
+	# patches (Ananke, Boreas) and Hades' thighs came out bare when seated: robe-coloured cloth on each leg.
+	# Round 5: standing robed speakers hide their legs instead (hide_legs); only seated Hades keeps the leg cloth.
+	if not hide_legs: _leg_cloth(robe)
 	if not q_on:   # the sculpted bodies wear a CC0 outfit top instead
 		attach("spine_03", Clay.pot([Vector2(0.0,0.16), Vector2(0.17,0.15), Vector2(0.24,0.0), Vector2(0.2,-0.25), Vector2(0.0,-0.25)], robe), Vector3(0, 0.0, 0))
 		attach("spine_03", _part(Clay._box(Vector3(0.46, 0.05, 0.3)), trim), Vector3(0, 0.1, 0))
@@ -465,7 +540,7 @@ func _dress_npc(k: String) -> void:
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.035, 0.22 - abs(a) * 0.06, 5), Color(0.6, 0.9, 1.0), 2.5), Vector3(sin(a) * 0.12, 0.2, -cos(a) * 0.05), Vector3(-10, 0, -a * 22))
 			if not q_on: attach("Head", _part(Clay._sph(0.11), trim, Vector3.ZERO, Vector3(0.74, 0.62, 0.45)), Vector3(0, -0.035, 0.065))   # frost beard
 			_eyes(Color(0.6, 0.95, 1.0), 4.0)
-			var ring := _glow_part(Clay._cyl(0.36, 0.36, 0.02, 24), Color(0.7, 0.92, 1.0), 1.4)
+			var ring := _halo(0.36, Color(0.7, 0.92, 1.0), 1.4)
 			attach("spine_03", ring, Vector3(0, 0.1, -0.12), Vector3(80, 0, 0))
 		"hephaestus":
 			scale = Vector3.ONE * 1.08
@@ -519,7 +594,7 @@ func _dress_npc(k: String) -> void:
 			_robe(robe, trim, 0.58, true)
 			_q_garment(Q_FP, ["Body"], Color(0.40, 0.28, 0.62)); _q_garment(Q_FR, ["Pauldron"], Color(0.55, 0.42, 0.85))
 			_eyes(Color(0.85, 0.75, 1.0), 4.0)
-			attach("Head", _glow_part(Clay._cyl(0.24, 0.24, 0.015, 24), Color(0.75, 0.6, 1.0), 2.2), Vector3(0, 0.2, -0.08), Vector3(-75, 0, 0))
+			attach("Head", _halo(0.24, Color(0.75, 0.6, 1.0), 2.2), Vector3(0, 0.2, -0.08), Vector3(-75, 0, 0))
 			# stars sewn into the hem, ON the skirt surface (round 4, spec 4 M1.4: round 3 put them inside the skirt
 			# at 0.3-0.42 m, so only the front one poked out at the hip as a lone white dot in every Nyx portrait)
 			for i in 12:
@@ -558,7 +633,7 @@ func _dress_npc(k: String) -> void:
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.03, 0.2, 5), Color(1.0, 0.3, 0.12), 2.5), Vector3(sin(a) * 0.11, 0.2, -cos(a) * 0.03), Vector3(-10, 0, -a * 25))
 			if not q_on: attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.12, 0.10, 0.10), 0.4), Vector3.ZERO, Vector3(0.7, 0.62, 0.45)), Vector3(0, -0.04, 0.065))   # beard
 			_eyes(Color(1.0, 0.35, 0.2), 4.0)
-			attach("spine_03", _glow_part(Clay._box(Vector3(0.02, 0.3, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0.05, 0.0, 0.16), Vector3(0, 0, 18))   # crack
+			# round 5 (spec 5 M1.5): the orange chest strip (a glowing 'crack' box) is gone
 
 # --- animation --------------------------------------------------------------
 ## Round 3 (SIDE A note): a frame clock, not the wall clock, so fights play the same at any machine speed
