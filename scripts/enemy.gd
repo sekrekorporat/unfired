@@ -201,6 +201,7 @@ func _lob_at(target: Vector3) -> void:
 
 # ---------- telegraph visuals ----------
 func _show_telegraph() -> void:
+	Audio.play("tell", 1.0, -4.0)   # SOUND 3 item 1: audible wind-up
 	var mesh: Mesh
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(1.0, 0.3, 0.2, 0.5)
@@ -296,6 +297,7 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 	if frozen and (heavy or crit):
 		shatter = true
 	_hit_heavy = heavy
+	Audio.play("ehurt", 1.25 if crit else 1.0)   # SOUND 3 item 1: enemy hurt "tock"
 	_apply_dmg_raw(amount, crit)
 	_hit_heavy = false
 	if is_inside_tree():

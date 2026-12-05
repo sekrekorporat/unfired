@@ -480,6 +480,7 @@ func _run() -> void:
 	_ok(_enemies() > 0, "first combat room spawned enemies (%d)" % _enemies())
 	await _shot("02_combat")
 	await _number_stack_test(run)
+	await _swing_sound_test(run)
 	await _fight_shot(run)
 
 	# ---- room 1: scripted player input + clip ----
@@ -783,6 +784,45 @@ func _number_stack_test(run) -> void:
 	_ok(ok, "damage numbers stack: %d numbers on one enemy within 0.25 s, gaps %s px (>= 30), glyph heights %s px (normal >= 28, heavy >= 36)" % [ys.size(), gaps, sizes])
 	e.maxhp = mx0; e.hp = hp0
 	await _wait(50)
+
+func _swing_sound_test(run) -> void:
+	# SOUND 3 item 1 (round 4 A3.3): a swing at empty air plays "whiff", a swing that connects plays "hit"
+	var p = run.player
+	var e = _nearest_enemy(p.global_position, "") if p else null
+	if p == null or e == null:
+		_ok(false, "swing sounds: no player / enemy"); return
+	var mx0 := float(e.maxhp); var hp0 := float(e.hp)
+	e.maxhp = 9999.0; e.hp = 9999.0
+	var pos0: Vector3 = p.global_position
+	var face0: Vector3 = p.face
+	# 1) empty air: the same frame, 60 m from every enemy (no physics step in between, so nothing moves or falls)
+	p.global_position = pos0 + Vector3(60, 0, 60)
+	p.combo_step = 0
+	Audio._t += 0.1
+	var t_air: float = Audio._t
+	p._attack()
+	var air_whiff: bool = is_equal_approx(float(Audio._last_play.get("whiff", -1.0)), t_air)
+	var air_hit: bool = is_equal_approx(float(Audio._last_play.get("hit", -1.0)), t_air)
+	# 2) connecting: 1 m in front of the enemy, facing it
+	var dir: Vector3 = (e.global_position - pos0); dir.y = 0
+	dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+	p.global_position = e.global_position - dir * 1.0
+	p.global_position.y = pos0.y
+	p.face = dir
+	p.combo_step = 0
+	Audio._t += 0.1
+	var t_hit: float = Audio._t
+	var hp_before := float(e.hp)
+	p._attack()
+	var hit_hit: bool = is_equal_approx(float(Audio._last_play.get("hit", -1.0)), t_hit)
+	var hit_whiff: bool = is_equal_approx(float(Audio._last_play.get("whiff", -1.0)), t_hit)
+	var ehurt: bool = is_equal_approx(float(Audio._last_play.get("ehurt", -1.0)), t_hit)
+	var landed := float(e.hp) < hp_before
+	p.global_position = pos0; p.face = face0; p.combo_step = 0
+	_ok(air_whiff and not air_hit and hit_hit and not hit_whiff and ehurt and landed,
+		"swing sounds: empty air -> whiff=%s hit=%s; on an enemy -> hit=%s whiff=%s ehurt=%s (damage landed %s)" % [air_whiff, air_hit, hit_hit, hit_whiff, ehurt, landed])
+	await _wait(20)
+	if is_instance_valid(e): e.maxhp = mx0; e.hp = min(hp0, float(e.hp))
 
 func _boss_fight_shot(run, boss) -> void:
 	# 05b_bossfight: intro line closed, boss bar shown, boss fully in frame, taken as the boss starts a telegraph

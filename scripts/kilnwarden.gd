@@ -50,11 +50,13 @@ func _physics_process(delta: float) -> void:
 	if to.length() > 0.1 and model:
 		model.rotation.y = atan2(to.x, to.z)
 	cd = max(0.0, cd - delta)
+	var _ph0 := phase
 	if phase == 1 and hp < maxhp * 0.66: phase = 2
 	if phase <= 2 and hp < maxhp * 0.5 and not said_half:
 		said_half = true
 		get_tree().call_group("run", "boss_line", "boss_half")
 	if hp < maxhp * 0.33: phase = 3
+	if phase != _ph0: Audio.play("bossphase")   # SOUND 3 item 1: only on the frame the phase changes
 	if model and model.has_method("set_glow"): model.set_glow(1.0 + (phase - 1) * 0.7 + (0.6 if state == "wind" else 0.0))
 
 	match state:
@@ -85,6 +87,7 @@ func _pick_attack(dist: float) -> void:
 		"burst": timer = 0.8; _tele_ring(6.0)
 		"adds": timer = 0.5; _tele_ring(2.0)
 		"charge": timer = 0.7; _tele_line()
+	Audio.play("tell", 0.7)   # SOUND 3 item 1: audible wind-up
 	_flash(Color(1,0.3,0.1))
 
 var _pending := ""
@@ -95,6 +98,8 @@ func _resolve() -> void:
 	cd = {"slam":1.4,"burst":1.8,"adds":2.4,"charge":1.6}.get(_pending, 1.5)
 	if model and model.has_method("act"):
 		model.act({"slam":"slam","burst":"roar","adds":"cast","charge":"lunge"}.get(_pending, "slam"), 1.5)
+	if _pending == "adds": Audio.play("cast", 0.7)
+	else: Audio.play("explode", 0.8)
 	match _pending:
 		"slam":
 			Juice.shake(0.1, 0.2)
@@ -142,6 +147,8 @@ func _die() -> void:
 	get_tree().call_group("run", "boss_line", "boss_die")
 	emit_signal("boss_defeated")
 	Juice.shake(0.15, 0.5)
+	Audio.play("shatter", 0.6)   # SOUND 3 item 1
+	Audio.play("death", 0.8)
 	var e = preload("res://scripts/pickup.gd").new()
 	get_parent().add_child(e); e.setup("ember", global_position, 15)
 	if model and model.has_method("die"): model.die()

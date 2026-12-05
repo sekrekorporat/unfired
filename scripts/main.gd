@@ -160,6 +160,7 @@ func show_title() -> void:
 	world.add_child(anchor)
 	focus = anchor
 	cam.global_position = anchor.position + cam_offset()
+	Audio.music("hub")   # SOUND 3 item 3: the title is no longer silent
 	ui.show_title(self)
 
 func show_hub() -> void:

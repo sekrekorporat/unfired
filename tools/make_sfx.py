@@ -2,7 +2,7 @@
 # Procedural, fully-original SFX for UNFIRED (no external samples). Own work.
 # Round 3 (spec A2b): fixed seed (same file every run), 4 more voices (special, pickup, explode, shatter), every
 # effect peak-normalised so the DECODED .ogg peaks at -1.0 dBFS or lower, written straight to .ogg with ffmpeg.
-# usage: python3 tools/make_sfx.py [OUT_DIR=audio] [--ambient]   (--ambient also writes the old 16 s drone
+# usage: python3 tools/make_sfx.py [OUT_DIR=audio] [--ambient] [--only=tell,ehurt]   (--ambient also writes the old 16 s drone
 # placeholders as music/*.wav; the shipped music is audio/music/*.ogg, never touched by this script)
 import numpy as np, os, wave, struct, sys, subprocess, tempfile
 
@@ -126,6 +126,55 @@ def shatter():
         out[s0:s0+e]+= (1.0-0.1*k)*tick[:e]
     return out*env(n,0.001,0.08)
 
+# ---- Round 4 (SOUND 3 package item 1, spec 4 A3.3): boss / enemy / whiff voices. Own RNG so the 12 older files
+# stay byte-identical; each has >= 15 % of its energy at 1-4 kHz so it cuts through the run/boss bass.
+_r4 = np.random.default_rng(20261206)
+def _n4(n): return _r4.uniform(-1,1,n)
+def _bp(x, lo, hi):
+    """band-pass by FFT mask (offline, exact)"""
+    X=np.fft.rfft(x); f=np.fft.rfftfreq(len(x),1/SR); X[(f<lo)|(f>hi)]=0; return np.fft.irfft(X,len(x))
+
+def tell():
+    # 0.40 s wind-up cue: rising tone 600 -> 1,400 Hz + soft noise, swells in
+    d=0.40; n=int(d*SR); t=np.arange(n)/SR
+    f=np.linspace(600,1400,n); ph=2*np.pi*np.cumsum(f)/SR
+    tonal=np.sin(ph)+0.35*np.sin(2*ph)
+    air=_bp(_n4(n),1000,4000); air/=np.max(np.abs(air))+1e-9
+    swell=np.minimum(1.0,0.25+t/0.30)
+    return (0.75*tonal+0.25*air)*swell*env(n,0.01,0.08)
+
+def ehurt():
+    # 0.08 s dry clay "tock": band noise 1.5-4 kHz + 220 Hz body, 30 ms decay
+    d=0.08; n=int(d*SR); t=np.arange(n)/SR
+    click=_bp(_n4(n),1500,4000); click/=np.max(np.abs(click))+1e-9
+    body=np.sin(2*np.pi*220*t)
+    dec=np.exp(-t/0.030)
+    return (0.8*click+0.55*body)*dec*env(n,0.0005,0.02)
+
+def whiff():
+    # 0.12 s airy swish: band noise 2-6 kHz with a fast swell and fall (-6 dB vs hit: set in the call / mix)
+    d=0.12; n=int(d*SR); t=np.arange(n)/SR
+    x=_bp(_n4(n),2000,6000); x/=np.max(np.abs(x))+1e-9
+    shape=np.sin(np.pi*np.clip(t/d,0,1))**1.5
+    return x*shape*0.5
+
+def bossphase():
+    # 1.2 s low bell (110 Hz + 2.76x partial + 5.40x) with a ceramic crack on top
+    d=1.2; n=int(d*SR); t=np.arange(n)/SR
+    bell=(np.sin(2*np.pi*110*t)*np.exp(-t*2.2)+0.6*np.sin(2*np.pi*110*2.76*t)*np.exp(-t*3.0)
+          +0.45*np.sin(2*np.pi*110*5.40*t)*np.exp(-t*4.0)+0.35*np.sin(2*np.pi*110*8.93*t)*np.exp(-t*6.0))
+    crack=np.zeros(n)   # 8 ceramic ticks over the first 0.32 s (>= 15 % of the energy at 1-4 kHz)
+    for k,fc in enumerate([2400,3600,2900,3900,2600,3300,2200,3000]):
+        m=int(0.07*SR); s0=int(k*0.32/7*SR); tt=np.arange(m)/SR
+        tick=_bp(_n4(m),fc*0.7,min(fc*1.3,4000))*np.exp(-tt*30); tick/=np.max(np.abs(tick))+1e-9
+        e=min(n,s0+m)-s0; crack[s0:s0+e]+=(1.0-0.06*k)*tick[:e]
+    return (0.55*bell+0.9*crack)*env(n,0.001,0.4)
+
+def ui():
+    # 0.05 s menu click at 1.8 kHz (-8 dB is applied in the call)
+    d=0.05; n=int(d*SR); t=np.arange(n)/SR
+    return (np.sin(2*np.pi*1800*t)+0.3*_bp(_n4(n),1500,4000))*np.exp(-t/0.012)*env(n,0.0005,0.01)
+
 def norm(x, peak_db=PEAK_DB):
     return x/(np.max(np.abs(x))+1e-9)*(10**(peak_db/20))
 
@@ -156,10 +205,16 @@ def ambient_loop(seconds, roots, bright=0.0):
     return x*0.5
 
 os.makedirs(f"{OUT}/sfx", exist_ok=True)
+# --only a,b writes just those voices (the others keep their files byte-identical). Every voice is still
+# synthesised in the same order, so the shared RNG sequence (and every file) is the same either way.
+ONLY = set(next((a.split("=",1)[1] for a in sys.argv[1:] if a.startswith("--only=")), "").split(",")) - {""}
 for name, fn in [("hit",hit),("heavy",heavy),("dash",dash),("hurt",hurt),
                  ("death",death),("cast",cast),("clear",clear),("plea",plea),
-                 ("special",special),("pickup",pickup),("explode",explode),("shatter",shatter)]:
-    pk, rms = to_ogg(f"{OUT}/sfx/{name}.ogg", fn())
+                 ("special",special),("pickup",pickup),("explode",explode),("shatter",shatter),
+                 ("tell",tell),("ehurt",ehurt),("whiff",whiff),("bossphase",bossphase),("ui",ui)]:
+    x = fn()
+    if ONLY and name not in ONLY: continue
+    pk, rms = to_ogg(f"{OUT}/sfx/{name}.ogg", x)
     print(f"{name:8s} peak {pk:6.2f} dBFS  rms {rms:6.1f} dB")
 if AMBIENT:
     os.makedirs(f"{OUT}/music", exist_ok=True)
