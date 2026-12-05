@@ -63,6 +63,7 @@ var boon_lbl: Label           # kept for tests/back-compat (hidden); the column 
 var boon_col: VBoxContainer
 var prompt_lbl: Label
 var boss_box: VBoxContainer
+const BOSS_X := 580.0
 var boss_bar: ProgressBar
 var dlg_box: Control          # whole conversation layer (dim + portrait + nameplate + text box)
 var dlg_who: Label
@@ -362,17 +363,20 @@ func _build_hud() -> void:
 	root.add_child(prompt_lbl)
 
 	# --- boss bar: top centre, name above ---
+	# round 5 (spec 5 M2.2, QA 4 bug 4): name 30 px at y 18-52, bar 760x18 at y 58-76 (x 580-1340); nothing below
+	# y 100, so the bar no longer crosses the Kilnwarden's head; the room label hides while the bar shows.
 	boss_box = VBoxContainer.new()
-	boss_box.position = Vector2(510, 104)   # below the room title (they overlapped at y 40-80)
-	boss_box.custom_minimum_size = Vector2(900, 40)
-	boss_box.add_theme_constant_override("separation", 6)
+	boss_box.position = Vector2(BOSS_X, 18)
+	boss_box.custom_minimum_size = Vector2(760, 0)
+	boss_box.add_theme_constant_override("separation", 4)
 	boss_box.visible = false
 	root.add_child(boss_box)
-	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 34, GOLD_HI, 8)
+	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 30, GOLD_HI, 7)
 	bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bn.custom_minimum_size = Vector2(760, 34)
 	boss_box.add_child(bn)
-	# round 3 P2b: 900x26, bright red fill, 2 px gold frame (was 900x20, dark orange, dimmed under the talk layer)
-	boss_bar = _bar(900, 26, Color(0.90, 0.13, 0.08), Color(1.0, 0.45, 0.28))
+	# round 3 P2b: bright red fill, 2 px gold frame; round 5: 760x18
+	boss_bar = _bar(760, 18, Color(0.90, 0.13, 0.08), Color(1.0, 0.45, 0.28))
 	var bbg := (boss_bar.get_theme_stylebox("background") as StyleBoxFlat).duplicate() as StyleBoxFlat
 	bbg.border_color = GOLD; bbg.set_border_width_all(2)
 	bbg.bg_color = Color(0.10, 0.03, 0.03, 0.95)
@@ -601,6 +605,7 @@ func set_boss_hp(h: float, m: float) -> void:
 	if not boss_box: return
 	boss_box.visible = h > 0.0
 	boss_bar.max_value = m; boss_bar.value = h
+	if room_lbl: room_lbl.visible = not boss_box.visible   # round 5 (M2.2): no room label above the boss bar
 func hub_banner(sh:int, em:int, cl:int, de:int) -> void:
 	if curr_lbl: curr_lbl.text = "◆ %d Shards     ✦ %d Embers     Clears %d     Deaths %d" % [sh, em, cl, de]
 
@@ -611,7 +616,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	dlg_box.visible = true
 	_hud_chrome(false)
-	if boss_box: boss_box.position.x = 900.0   # right of the full-height portrait (x 10-850)
+	if boss_box: boss_box.position.x = 900.0   # right of the full-height portrait (x 10-850); 900 + 760 = 1660 <= 1900
 	dlg_who.text = who.to_upper() if who.length() <= 10 else who
 	dlg_title.text = sp.title
 	dlg_title.visible = sp.title != ""
@@ -635,30 +640,41 @@ func when_line_done(cb: Callable, max_s := 3.0) -> void:
 		return
 	get_tree().create_timer(0.1).timeout.connect(func(): when_line_done(cb, max_s - 0.1))
 
-## Round 4: a line spoken while the fight goes on: a subtitle under the boss bar (speaker name + line), no portrait,
-## no talk card, the HUD stays up. Fades out on its own.
+## Round 4: a line spoken while the fight goes on: no portrait, no talk card, the HUD stays up. Fades out on its own.
+## Round 5 (spec 5 M2.3, QA 4 bug 5): a SUBTITLE at the bottom centre (box <= 800 px wide inside x 560-1360, top at
+## y >= 900, text 26 px, at most 2 lines, the speaker's name in the speaker's colour), clear of HP / PLEA (x <= 520)
+## and the currency row (x >= 1400). Round 4 put a 60 %-wide box top-centre over the arena.
 var _bark_box: Control
+const BARK_W := 800.0
 func bark(who: String, text: String) -> void:
 	if not hud_root: return
 	if _bark_box and is_instance_valid(_bark_box): _bark_box.queue_free()
 	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	var pc := PanelContainer.new(); pc.name = "Bark"
-	var st := _slate(0.88, Color(sp.col, 0.9), 2, 12)
-	st.content_margin_left = 24; st.content_margin_right = 24
+	var st := _slate(0.86, Color(sp.col, 0.85), 2, 10)
+	st.content_margin_left = 20; st.content_margin_right = 20
+	st.content_margin_top = 6; st.content_margin_bottom = 8
 	st.shadow_size = 6
 	_framed(pc, st)
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.custom_minimum_size = Vector2(BARK_W, 0)
 	hud_root.add_child(pc)
 	_bark_box = pc
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", -2)
 	pc.add_child(v)
-	v.add_child(_lbl(who.to_upper(), FONT_HEAD, 28, Color(sp.col).lightened(0.35), 5))
-	var l := _lbl(text, FONT_BOLD, 28, BONE, 6)
+	var nm := _lbl(who.to_upper(), FONT_SC, 24, Color(sp.col).lightened(0.35), 5)
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(nm)
+	var l := _lbl(text, FONT_BOLD, 26, BONE, 5)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size = Vector2(minf(860.0, 40.0 + text.length() * 14.0), 0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.max_lines_visible = 2
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	l.custom_minimum_size = Vector2(BARK_W - 40.0, 0)
 	v.add_child(l)
-	pc.resized.connect(func(): pc.position = Vector2((1920.0 - pc.size.x) * 0.5, 196.0))
-	pc.position = Vector2(560, 196)
+	var place := func(): pc.position = Vector2((1920.0 - pc.size.x) * 0.5, maxf(900.0, 1062.0 - pc.size.y))
+	pc.resized.connect(place)
+	pc.position = Vector2(560, 930)
 	var dur: float = clampf(2.0 + text.length() * 0.045, 3.0, 6.0)
 	pc.modulate.a = 0.0
 	var tw := pc.create_tween()
@@ -669,7 +685,7 @@ func bark(who: String, text: String) -> void:
 
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
-	if boss_box: boss_box.position.x = 510.0
+	if boss_box: boss_box.position.x = BOSS_X
 	_hud_chrome(true)
 
 ## Everything on the HUD layer except the conversation itself (HP, plea, boons, currencies).
@@ -684,6 +700,14 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("pause"):
 		if _handle_pause_key(): get_viewport().set_input_as_handled()
 		return
+	# round 5 (spec 5 M2.1): Space / E skips the boon-received moment (not while paused)
+	if receive_skip.is_valid() and _receive_box and is_instance_valid(_receive_box) and modal == null and not get_tree().paused:
+		if e.is_action_pressed("interact") or e.is_action_pressed("ui_accept") or e.is_action_pressed("dash"):
+			var cb := receive_skip
+			receive_skip = Callable()
+			cb.call()
+			get_viewport().set_input_as_handled()
+			return
 	# Interact / attack skips the current line (like advancing a Hades conversation)
 	if dlg_box and dlg_box.visible and modal == null:
 		# round 4 M2.7: Space (the dash key) advances a line too
@@ -1003,6 +1027,13 @@ func hide_boons() -> void:
 ## Round 4 M2.1: while any enemy is alive this is only a small text toast top-right (no portrait).
 ## Not a modal: it never takes input and fades out on its own.
 var _receive_box: Control
+## Round 5 (spec 5 M2.1): set by the run while the receive card is up; Space / E calls it (skips the moment).
+var receive_skip: Callable
+func clear_receive() -> void:
+	if _receive_box and is_instance_valid(_receive_box): _receive_box.queue_free()
+	_receive_box = null
+	receive_skip = Callable()
+
 func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	if not hud_root: return
 	if _receive_box and is_instance_valid(_receive_box): _receive_box.queue_free()
@@ -1055,10 +1086,12 @@ func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	bv.add_child(_lbl(boon_name, FONT_HEAD, 48, Color(1, 0.95, 0.85), 8))
 	bv.add_child(_lbl(String(Data.RARITY.get(rarity, {}).get("name", "")), FONT_SC, 34, rcol, 5))
 	root.modulate.a = 0.0
+	# round 5: the run closes it after RECEIVE_S (1.6 s) with clear_receive(); the tween is only the fade-in and a
+	# fall-back fade-out if nobody closes it
 	var tw := root.create_tween()
 	tw.tween_property(root, "modulate:a", 1.0, 0.15)
-	tw.tween_interval(1.35)
-	tw.tween_property(root, "modulate:a", 0.0, 0.5)
+	tw.tween_interval(1.6)
+	tw.tween_property(root, "modulate:a", 0.0, 0.3)
 	tw.tween_callback(root.queue_free)
 
 ## Round 4 M2.1: a small text toast (480 x ~100 px, top-right, under nothing) for a boon taken mid-fight.
@@ -1255,18 +1288,22 @@ func show_title(main) -> void:
 	tag.position = Vector2(118, 340)
 	root.add_child(tag)
 	# round 4 M2.7: hero key art on the right (a render we own), about 900 px tall in x 1150-1850, fully opaque
-	var art: Texture2D = _portrait("player", "receive_hephaestus")
+	# round 5 (spec 5 M1.6): the whole clay child (player_title.png: tunic closed, blade inside the canvas), feet in the
+	# frame at y ~1048; the receive render (cut at the waist, sword leaving the figure) is only the fall-back
+	var whole := ResourceLoader.exists("res://art/portraits/player_title.png")
+	var art: Texture2D = load("res://art/portraits/player_title.png") if whole else _portrait("player", "receive_hephaestus")
 	if art:
 		var img := art.get_image()
 		if img and img.is_compressed(): img.decompress()
 		var u: Rect2i = img.get_used_rect() if img else Rect2i(0, 0, art.get_width(), art.get_height())
 		var sc := minf(960.0 / float(maxi(1, u.size.y)), 700.0 / float(maxi(1, u.size.x)))
+		if whole: sc = minf(950.0 / float(maxi(1, u.size.y)), 740.0 / float(maxi(1, u.size.x)))
 		var ka := TextureRect.new(); ka.name = "KeyArt"; ka.texture = art
 		ka.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ka.stretch_mode = TextureRect.STRETCH_SCALE
 		ka.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ka.size = Vector2(art.get_width(), art.get_height()) * sc
 		var left := 1150.0 + (700.0 - u.size.x * sc) * 0.5
-		var top := 1100.0 - u.size.y * sc   # feet just leave the frame
+		var top := (1050.0 if whole else 1100.0) - u.size.y * sc   # whole figure: feet inside; receive render: feet just leave the frame
 		ka.position = Vector2(left - u.position.x * sc, top - u.position.y * sc)
 		root.add_child(ka)
 	# menu entries as plain text (no boxes) with a gold marker on the selected one

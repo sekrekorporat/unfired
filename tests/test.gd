@@ -404,6 +404,56 @@ func _clipframe() -> void:
 	img.save_png("%s/f%03d.png" % [clip_dir, frame_i])
 	frame_i += 1
 
+## Round 5 (spec 5 M2.1): after a boon pick on the real route, poll EVERY frame until the next room's first enemy has
+## lived 60 frames: the receive portrait must never be up while an enemy is alive. Shot 03r_receive in the cleared room.
+var _recv_checked := false
+func _receive_watch(run) -> void:
+	if _recv_checked or run.awaiting != "receive": return
+	_recv_checked = true
+	var bad := 0; var seen := 0; var lived := 0; var fr := 0; var shot_done := false
+	while fr < 720:
+		fr += 1
+		await _wait(1)
+		var rb = main.ui.get("_receive_box")
+		var por := false
+		if rb != null and is_instance_valid(rb) and rb.is_visible_in_tree():
+			for c in rb.get_children():
+				if c is TextureRect and c.texture != null and not (c.texture is GradientTexture2D) and c.size.y > 500.0: por = true
+		var alive := _alive_enemies()
+		if por: seen += 1
+		if por and alive > 0: bad += 1
+		if por and alive == 0 and not shot_done and fr >= 24:
+			shot_done = true
+			await _shot("03r_receive")
+		if alive > 0: lived += 1
+		if lived >= 60: break
+	_ok(seen > 0 and bad == 0, "receive: %d frames with the portrait while an enemy is alive (portrait %d frames in the cleared room, next room enemies lived %d frames)" % [bad, seen, lived])
+
+func _alive_enemies() -> int:
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.get("alive"): n += 1
+	return n
+
+## Round 5 (spec 5 M2.2 + M2.3): boss bar above y 100 with the room label hidden; the mid-fight line is a bottom subtitle.
+func _boss_bar_bark_check(run, boss) -> void:
+	if boss == null or not is_instance_valid(boss): return
+	main.ui.hide_dialogue(); await _wait(2)
+	var bb: Control = main.ui.boss_box
+	var r: Rect2 = bb.get_global_rect()
+	var rl_vis: bool = main.ui.room_lbl.visible and main.ui.room_lbl.modulate.a > 0.01
+	_ok(bb.visible and r.end.y <= 100.0 and r.position.x >= 560.0 and r.end.x <= 1360.0 and not rl_vis,
+		"boss bar bottom %d px (<= 100), x %d-%d; room label hidden (%s)" % [int(r.end.y), int(r.position.x), int(r.end.x), str(not rl_vis)])
+	run.boss_line("boss_half")
+	await _wait(20)
+	var bk = main.ui.get("_bark_box")
+	if bk == null or not is_instance_valid(bk):
+		_ok(false, "bark: no subtitle shown for boss_half"); return
+	await _shot("05c_bark")
+	var k: Rect2 = (bk as Control).get_global_rect()
+	_ok(k.size.x <= 800.5 and k.position.x >= 559.0 and k.end.x <= 1361.0 and k.position.y >= 899.0 and k.end.y <= 1080.0,
+		"bark is a bottom subtitle: %s (<= 800 wide, x 560-1360, y >= 900)" % str(k))
+
 func _enemies() -> int:
 	var n := 0
 	for e in get_tree().get_nodes_in_group("enemy"):
@@ -527,7 +577,7 @@ func _run() -> void:
 	var shop_shot_done := false
 	var doors_seen := 0; var doors_carded := 0
 	var guard := 0
-	while run.idx < run.stops.size() - 1 and guard < 200:
+	while run.idx < run.stops.size() - 1 and guard < 600:   # round 5: the receive moment (1.6 s) adds loop turns
 		guard += 1
 		match run.awaiting:
 			"doors":
@@ -545,9 +595,12 @@ func _run() -> void:
 						await _boon_by_keys(run)
 					if run.awaiting == "boons":
 						run.choose_boon(0)
+					await _receive_watch(run)
 					await _wait(3)
 			"boons":
-				run.choose_boon(0); await _wait(3)
+				run.choose_boon(0); await _receive_watch(run); await _wait(3)
+			"receive", "line":
+				await _wait(6)   # round 5 (M2.1): the receive moment / an upgrade or duo line plays before the next room
 			"shop":
 				if not shop_shot_done:
 					shop_shot_done = true
@@ -590,6 +643,7 @@ func _run() -> void:
 	_ok(boss != null, "Kilnwarden spawned")
 	await _shot("05_boss")
 	await _boss_fight_shot(run, boss)
+	await _boss_bar_bark_check(run, boss)
 	# chip the boss down in stages so phase changes + telegraphs fire
 	var hud_gone := 0; var barks := 0
 	for stage in 4:
