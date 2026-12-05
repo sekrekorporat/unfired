@@ -1,25 +1,61 @@
 extends Node
 ## Audio — sfx + music (autoload). Loads files from res://audio/ if present; no-ops otherwise.
-## Bus volumes are driven by the options menu (linear 0..1).
+## Round 3 (spec A2b, SOUND 2 package): three buses from res://default_bus_layout.tres (Master with a hard
+## limiter at -1 dB, Music, SFX with a compressor), so the Options sliders (bus 0/1/2) work; volumes live on the
+## buses, not on the players. 12 SFX voices with stealing (the oldest voice is reused instead of dropping the new
+## sound), the same sound re-triggered within 30 ms is skipped, and music cues cross-fade over 0.6 s.
+## Runs while the game is paused, so the music keeps playing under the pause menu.
+
+const VOICES := 12
+const RETRIGGER_S := 0.03
+const XFADE_S := 0.6
+const SILENT_DB := -60.0
 
 var sfx := {}            # name -> AudioStream
-var _music: AudioStreamPlayer
+var _music: AudioStreamPlayer          # the cue that is playing (or fading in)
+var _music_old: AudioStreamPlayer      # the cue fading out
 var _players: Array[AudioStreamPlayer] = []
-var vol_master := 0.9
-var vol_music := 0.7
-var vol_sfx := 0.9
+var _started := {}       # AudioStreamPlayer -> start time (s)
+var _last_play := {}     # sound name -> last start time (s)
+var _t := 0.0            # own clock (sum of frame deltas; no wall clock, so tests stay repeatable)
+var _rng := RandomNumberGenerator.new()   # own RNG for pitch jitter, so sounds never shift the game's random rolls
+var _tw_in: Tween
+var _tw_out: Tween
+var vol_master := 1.0
+var vol_music := 0.63    # -4.0 dB
+var vol_sfx := 0.81      # -1.8 dB
 var cur_music := ""
 
 func _ready() -> void:
-	_music = AudioStreamPlayer.new()
-	_music.bus = "Master"
-	add_child(_music)
-	for i in 8:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ensure_buses()
+	_rng.seed = 7
+	_music = _new_music_player()
+	_music_old = _new_music_player()
+	for i in VOICES:
 		var p := AudioStreamPlayer.new()
+		p.bus = "SFX"
 		add_child(p)
 		_players.append(p)
 	_load_dir("res://audio/sfx")
 	_apply_vol()
+
+func _process(delta: float) -> void:
+	_t += delta
+
+func _new_music_player() -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.bus = "Music"
+	p.volume_db = SILENT_DB
+	add_child(p)
+	return p
+
+func _ensure_buses() -> void:
+	# default_bus_layout.tres normally provides Master/Music/SFX; if it is missing, build the same layout here
+	if AudioServer.get_bus_index("Music") == -1:
+		AudioServer.add_bus(1); AudioServer.set_bus_name(1, "Music"); AudioServer.set_bus_send(1, "Master")
+	if AudioServer.get_bus_index("SFX") == -1:
+		AudioServer.add_bus(2); AudioServer.set_bus_name(2, "SFX"); AudioServer.set_bus_send(2, "Master")
 
 func _load_dir(dir: String) -> void:
 	var d := DirAccess.open(dir)
@@ -27,40 +63,79 @@ func _load_dir(dir: String) -> void:
 	d.list_dir_begin()
 	var fn := d.get_next()
 	while fn != "":
-		if not d.current_is_dir() and (fn.ends_with(".wav") or fn.ends_with(".ogg")):
-			var key := fn.get_basename()
-			var s = load(dir + "/" + fn)
-			if s: sfx[key] = s
+		# exported builds list "x.ogg.import" / "x.ogg.remap" instead of "x.ogg"
+		var base := fn.trim_suffix(".import").trim_suffix(".remap")
+		if not d.current_is_dir() and (base.ends_with(".wav") or base.ends_with(".ogg")):
+			var key := base.get_basename()
+			if not sfx.has(key):
+				var s = load(dir + "/" + base)
+				if s: sfx[key] = s
 		fn = d.get_next()
 
 func play(name: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	if not sfx.has(name): return
-	for p in _players:
-		if not p.playing:
-			p.stream = sfx[name]
-			p.pitch_scale = pitch * randf_range(0.96, 1.04)
-			p.volume_db = vol_db + linear_to_db(vol_sfx * vol_master + 0.0001)
-			p.play()
-			return
+	if _last_play.has(name) and _t - float(_last_play[name]) < RETRIGGER_S: return
+	_last_play[name] = _t
+	var p: AudioStreamPlayer = null
+	for q in _players:
+		if not q.playing:
+			p = q; break
+	if p == null:
+		# all voices busy: steal the one that started earliest
+		p = _players[0]
+		for q in _players:
+			if float(_started.get(q, 0.0)) < float(_started.get(p, 0.0)): p = q
+		p.stop()
+	p.stream = sfx[name]
+	p.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
+	p.volume_db = vol_db
+	_started[p] = _t
+	p.play()
+
+func busy_voices() -> int:
+	var n := 0
+	for q in _players:
+		if q.playing: n += 1
+	return n
 
 func music(name: String) -> void:
 	if cur_music == name: return
 	cur_music = name
-	var path := "res://audio/music/%s.ogg" % name
-	if not ResourceLoader.exists(path):
-		path = "res://audio/music/%s.wav" % name
-	if not ResourceLoader.exists(path):
-		_music.stop(); return
-	var s = load(path)
-	if s:
-		if s is AudioStreamOggVorbis: s.loop = true
-		_music.stream = s
-		_music.volume_db = linear_to_db(vol_music * vol_master + 0.0001)
-		_music.play()
+	var s = null
+	if name != "":
+		var path := "res://audio/music/%s.ogg" % name
+		if not ResourceLoader.exists(path):
+			path = "res://audio/music/%s.wav" % name
+		if ResourceLoader.exists(path): s = load(path)
+	# the playing cue becomes the old one and fades out
+	var tmp := _music_old
+	_music_old = _music
+	_music = tmp
+	if _tw_out: _tw_out.kill()
+	if _tw_in: _tw_in.kill()
+	if _music_old.playing:
+		var from_a := db_to_linear(_music_old.volume_db)
+		_tw_out = create_tween()
+		_tw_out.tween_method(func(a: float): _music_old.volume_db = linear_to_db(max(a, 0.001)), from_a, 0.0, XFADE_S)
+		_tw_out.tween_callback(_music_old.stop)
+	_music.stop()
+	if s == null: return
+	if s is AudioStreamOggVorbis: s.loop = true
+	_music.stream = s
+	_music.volume_db = SILENT_DB
+	_music.play()
+	_tw_in = create_tween()
+	_tw_in.tween_method(func(a: float): _music.volume_db = linear_to_db(max(a, 0.001)), 0.0, 1.0, XFADE_S)
 
 func set_vol(master: float, mus: float, s: float) -> void:
 	vol_master = master; vol_music = mus; vol_sfx = s
 	_apply_vol()
 
 func _apply_vol() -> void:
-	if _music: _music.volume_db = linear_to_db(vol_music * vol_master + 0.0001)
+	_set_bus("Master", vol_master)
+	_set_bus("Music", vol_music)
+	_set_bus("SFX", vol_sfx)
+
+func _set_bus(bus: String, lin: float) -> void:
+	var i := AudioServer.get_bus_index(bus)
+	if i >= 0: AudioServer.set_bus_volume_db(i, linear_to_db(max(lin, 0.0001)))

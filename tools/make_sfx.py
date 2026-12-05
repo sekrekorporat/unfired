@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-# Procedural, fully-original SFX + ambient loops for UNFIRED (no external samples).
-# Writes 44.1k mono WAVs; a shell wrapper transcodes to .ogg.
-import numpy as np, os, wave, struct, sys
+# Procedural, fully-original SFX for UNFIRED (no external samples). Own work.
+# Round 3 (spec A2b): fixed seed (same file every run), 4 more voices (special, pickup, explode, shatter), every
+# effect peak-normalised so the DECODED .ogg peaks at -1.0 dBFS or lower, written straight to .ogg with ffmpeg.
+# usage: python3 tools/make_sfx.py [OUT_DIR=audio] [--ambient]   (--ambient also writes the old 16 s drone
+# placeholders as music/*.wav; the shipped music is audio/music/*.ogg, never touched by this script)
+import numpy as np, os, wave, struct, sys, subprocess, tempfile
 
 SR = 44100
-OUT = sys.argv[1] if len(sys.argv) > 1 else "audio"
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+OUT = ARGS[0] if ARGS else "audio"
+AMBIENT = "--ambient" in sys.argv
+PEAK_DB = -1.0
+np.random.seed(20261205)
 
 def wav(path, x):
     x = np.clip(x, -1, 1)
@@ -71,6 +78,71 @@ def plea():
     shimmer=sum(np.sin(2*np.pi*f*t) for f in [523,659,784])/3*0.5
     return (0.6*rise+shimmer)*env(len(t),0.02,0.5)
 
+def special():
+    # 0.35 s rising whoosh: band-limited noise sweeping 400 -> 2,500 Hz over a low thump
+    d=0.35; n=int(d*SR); t=np.linspace(0,d,n,False)
+    x=noise(d)
+    f=np.linspace(400,2500,n)
+    # one-pole low-pass with a moving cutoff, then remove the lows: a simple swept band
+    y=np.zeros(n); a=np.exp(-2*np.pi*f/SR); acc=0.0
+    for i in range(n):
+        acc=(1-a[i])*x[i]+a[i]*acc; y[i]=acc
+    y=y-np.convolve(y,np.ones(40)/40,mode="same")
+    y=y/ (np.max(np.abs(y))+1e-9)
+    thump=np.sin(2*np.pi*np.linspace(110,55,n)*t)*np.exp(-t*14)
+    swell=np.minimum(1.0,t/0.25)
+    return (0.75*y*swell+0.6*thump)*env(n,0.004,0.08)
+
+def pickup():
+    # 0.25 s bright two-note chime: 880 Hz then 1,320 Hz, fast decay
+    d=0.25; n=int(d*SR); t=np.linspace(0,d,n,False)
+    a=np.sin(2*np.pi*880*t)*np.exp(-t*18)
+    t2=np.clip(t-0.07,0,None)
+    b=np.sin(2*np.pi*1320*t2)*np.exp(-t2*16)*(t>=0.07)
+    shine=0.15*np.sin(2*np.pi*2640*t2)*np.exp(-t2*30)*(t>=0.07)
+    return (0.55*a+0.6*b+shine)*env(n,0.002,0.05)
+
+def explode():
+    # 0.45 s clay burst: low noise + a 70 Hz sine dropping
+    d=0.45; n=int(d*SR); t=np.linspace(0,d,n,False)
+    x=noise(d); y=np.zeros(n); acc=0.0; a=np.exp(-2*np.pi*600/SR)
+    for i in range(n):
+        acc=(1-a)*x[i]+a*acc; y[i]=acc
+    y=y/(np.max(np.abs(y))+1e-9)
+    boom=np.sin(2*np.pi*np.linspace(70,35,n)*t)
+    crack=noise(d)*np.exp(-t*45)
+    return (0.7*y*np.exp(-t*6)+0.7*boom*np.exp(-t*5)+0.3*crack)*env(n,0.001,0.25)
+
+def shatter():
+    # 0.30 s ceramic crack: 5 band-passed noise ticks (2-6 kHz) over a 180 Hz body
+    d=0.30; n=int(d*SR); t=np.linspace(0,d,n,False)
+    out=0.9*np.sin(2*np.pi*180*t)*np.exp(-t*7)+0.25*np.sin(2*np.pi*361*t)*np.exp(-t*10)
+    for k,(t0,fc) in enumerate([(0.0,2600),(0.03,4200),(0.065,3300),(0.10,5600),(0.15,2900)]):
+        m=int(0.06*SR); s0=int(t0*SR)
+        tick=np.random.uniform(-1,1,m)
+        tt=np.arange(m)/SR
+        tick=tick*np.sin(2*np.pi*fc*tt)*np.exp(-tt*55)
+        e=min(n,s0+m)-s0
+        out[s0:s0+e]+= (1.0-0.1*k)*tick[:e]
+    return out*env(n,0.001,0.08)
+
+def norm(x, peak_db=PEAK_DB):
+    return x/(np.max(np.abs(x))+1e-9)*(10**(peak_db/20))
+
+def to_ogg(path, x):
+    """write x as mono OGG Vorbis; Vorbis overshoots a little, so lower the gain until the decoded peak <= PEAK_DB"""
+    g=1.0
+    for attempt in range(8):
+        with tempfile.TemporaryDirectory() as td:
+            w=os.path.join(td,"x.wav"); wav(w, norm(x)*g)
+            subprocess.run(["ffmpeg","-v","error","-y","-i",w,"-c:a","libvorbis","-q:a","6",path],check=True)
+            dec=subprocess.run(["ffmpeg","-v","error","-i",path,"-f","f32le","-ac","1","-"],check=True,capture_output=True).stdout
+        y=np.frombuffer(dec,dtype=np.float32)
+        pk=20*np.log10(np.max(np.abs(y))+1e-12)
+        if pk <= PEAK_DB - 0.01: return pk, 20*np.log10(np.sqrt(np.mean(y**2))+1e-12)
+        g*=10**((PEAK_DB-pk-0.1)/20)
+    raise SystemExit("could not bring %s under %.1f dBFS" % (path, PEAK_DB))
+
 def ambient_loop(seconds, roots, bright=0.0):
     # slow evolving drone built from a minor-ish stack; loops seamlessly
     n=int(seconds*SR); t=np.linspace(0,seconds,n,False)
@@ -84,11 +156,14 @@ def ambient_loop(seconds, roots, bright=0.0):
     return x*0.5
 
 os.makedirs(f"{OUT}/sfx", exist_ok=True)
-os.makedirs(f"{OUT}/music", exist_ok=True)
 for name, fn in [("hit",hit),("heavy",heavy),("dash",dash),("hurt",hurt),
-                 ("death",death),("cast",cast),("clear",clear),("plea",plea)]:
-    wav(f"{OUT}/sfx/{name}.wav", fn())
-wav(f"{OUT}/music/hub.wav", ambient_loop(16, [98,146.8,196,246.9], 0.3))   # warm, settled
-wav(f"{OUT}/music/run.wav", ambient_loop(16, [110,164.8,220,277.2], 0.6))  # tense
-wav(f"{OUT}/music/boss.wav", ambient_loop(12, [73.4,110,146.8,174.6], 1.0))# heavy, dark
-print("sfx+music WAVs written to", OUT)
+                 ("death",death),("cast",cast),("clear",clear),("plea",plea),
+                 ("special",special),("pickup",pickup),("explode",explode),("shatter",shatter)]:
+    pk, rms = to_ogg(f"{OUT}/sfx/{name}.ogg", fn())
+    print(f"{name:8s} peak {pk:6.2f} dBFS  rms {rms:6.1f} dB")
+if AMBIENT:
+    os.makedirs(f"{OUT}/music", exist_ok=True)
+    wav(f"{OUT}/music/hub.wav", ambient_loop(16, [98,146.8,196,246.9], 0.3))   # warm, settled
+    wav(f"{OUT}/music/run.wav", ambient_loop(16, [110,164.8,220,277.2], 0.6))  # tense
+    wav(f"{OUT}/music/boss.wav", ambient_loop(12, [73.4,110,146.8,174.6], 1.0))# heavy, dark
+print("sfx written to", OUT)
