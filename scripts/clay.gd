@@ -55,6 +55,22 @@ static func ink(w: float) -> StandardMaterial3D:
 	o.grow_amount = w
 	return o
 
+## Round 4 (spec 4 M1.4): ink outline whose width drops on the head. The inverted hull traced the nose and cheek of a
+## 3/4-turned face as a thick black line by the mouth (Ananke, Nyx portraits). Vertex colour R = 1 on the body,
+## 0 on the head (set by ClayRig._face_mask from the rest-pose height): body keeps `w`, the face gets `w_face`.
+## A mesh without vertex colours reads COLOR = white, so it gets the full body width.
+static var _ink_face_sh: Shader = null
+static func ink_face(w: float, w_face := 0.0022) -> ShaderMaterial:
+	if _ink_face_sh == null:
+		_ink_face_sh = Shader.new()
+		_ink_face_sh.code = "shader_type spatial;\nrender_mode unshaded, cull_front;\nuniform vec4 ink_col : source_color = vec4(0.045, 0.02, 0.025, 1.0);\nuniform float w = 0.008;\nuniform float w_face = 0.0022;\nvoid vertex() { VERTEX += NORMAL * mix(w_face, w, COLOR.r); }\nvoid fragment() { ALBEDO = ink_col.rgb; }\n"
+	var m := ShaderMaterial.new()
+	m.shader = _ink_face_sh
+	m.set_shader_parameter("ink_col", INK)
+	m.set_shader_parameter("w", w)
+	m.set_shader_parameter("w_face", w_face)
+	return m
+
 ## Glowing glaze / kiln-crack material (emissive, no outline).
 static func glow(c: Color, energy := 2.5) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()

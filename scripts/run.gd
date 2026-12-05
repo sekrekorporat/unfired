@@ -63,6 +63,8 @@ func _next_stop() -> void:
 	_clear_room()
 	var s = stops[idx]
 	_build_room(s.type)
+	# round 4 (QA 3 late S2): the last room's talk card never carries into the next room
+	if ui and ui.has_method("hide_dialogue"): ui.hide_dialogue()
 	match s.type:
 		"combat": _start_combat(s.enemies)
 		"elite": _start_combat(["elite"])
@@ -286,7 +288,9 @@ func _open_heal() -> void:
 	awaiting = ""
 	_say("Ananke", "heal")
 	Game.heal(Game.max_hp * 0.4)
-	_offer_continue()
+	# the door waits until her line is read (E / Space / J closes it sooner), at most 3 s; then the doors hide it
+	if ui and ui.has_method("when_line_done"): ui.when_line_done(_offer_continue, 3.0)
+	else: _offer_continue()
 
 func _open_fate() -> void:
 	awaiting = "fate"
