@@ -84,6 +84,7 @@ func _q_body(female: bool, tint: Color, hair: Array = [], hair_col := Color(0.15
 			n = n.get_parent()
 		m.get_parent().remove_child(m)
 		m.owner = null
+		if m.skin and not clay: _face_mask(m)
 		_q_mats(m, tint, hair_col, clay)
 		if m.skin:
 			skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
@@ -100,6 +101,28 @@ func _q_body(female: bool, tint: Color, hair: Array = [], hair_col := Color(0.15
 			_q_mats(m, tint, hair_col, clay)
 			_q_head(m, head_bind * m.transform)
 		hq.free()
+
+## Round 4 (spec 4 M1.4): vertex colour R = 0 on the head, 1 below the neck (rest-pose height, from the mesh's own
+## top), read by Clay.ink_face so the face gets a fine outline. Keeps bones/weights (still skinned).
+func _face_mask(m: MeshInstance3D) -> void:
+	var src := m.mesh as ArrayMesh
+	if src == null: return
+	var top: float = src.get_aabb().end.y
+	var out := ArrayMesh.new()
+	for si in src.get_surface_count():
+		var arr := src.surface_get_arrays(si)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var col := PackedColorArray(); col.resize(v.size())
+		for i in v.size():
+			col[i] = Color(1.0 - smoothstep(top * 0.855, top * 0.885, v[i].y), 1, 1, 1)
+		arr[Mesh.ARRAY_COLOR] = col
+		for c in [Mesh.ARRAY_CUSTOM0, Mesh.ARRAY_CUSTOM1, Mesh.ARRAY_CUSTOM2, Mesh.ARRAY_CUSTOM3]:
+			arr[c] = null   # glTF extra channels the materials never read (re-adding them needs their format bits)
+		var fl := src.surface_get_format(si) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		out.add_surface_from_arrays(src.surface_get_primitive_type(si), arr, [], {}, fl)
+		out.surface_set_material(si, src.surface_get_material(si))
+		out.surface_set_name(si, src.surface_get_name(si))
+	m.mesh = out
 
 ## Layer CC0 Quaternius outfit pieces (meshes whose name contains one of `parts`) over the body,
 ## tinted to the speaker's colour. Bare-skin surfaces of the outfit are hidden (the body shows).
@@ -157,7 +180,7 @@ func _q_mats(m: MeshInstance3D, tint: Color, hair_col: Color, clay: bool) -> voi
 			if is_hair: d.albedo_color = hair_col
 			elif not is_eye:
 				d.albedo_color = tint
-				d.next_pass = Clay.ink(0.008)
+				d.next_pass = Clay.ink_face(0.008)   # round 4: thin ink on the face (no black line by the mouth)
 			mt = d
 		else:
 			mt = src
@@ -366,10 +389,41 @@ func _dress_ananke() -> void:
 
 ## v2.1: gods, Charon and Hades for conversation portraits (placeholder clay sculpts, all
 ## procedural; distinct colour + silhouette prop per speaker).
+## Round 4 (spec 4 M1.1): the cloth follows the leg. Round 3 offset each box +Y in RIG space from its joint, i.e.
+## UP: the thigh box stood in the torso (the flat panel behind Nyx and Charon, the two slabs on Hades' lap, Ananke's
+## hip blocks) and the calf box sat on the thigh. Now one tapered round tube per segment, joint to joint along the
+## bone, plus a round knee: inside the skirt when standing (thigh r 0.095 vs skirt r ~0.23 at the hip), and it only
+## shows when a leg leaves the skirt (seated Hades, a long stride).
 func _leg_cloth(robe: Material) -> void:
+	var s2r := _skel_to_rig()
 	for sd in ["l", "r"]:
-		attach("thigh_" + sd, _part(Clay._box(Vector3(0.19, 0.48, 0.19)), robe), Vector3(0, 0.22, 0))
-		attach("calf_" + sd, _part(Clay._box(Vector3(0.15, 0.44, 0.15)), robe), Vector3(0, 0.2, 0))
+		for sg in [["thigh_" + sd, "calf_" + sd, 0.095, 0.078], ["calf_" + sd, "foot_" + sd, 0.078, 0.06]]:
+			var a := skel.find_bone(sg[0]); var b := skel.find_bone(sg[1])
+			if a < 0 or b < 0: continue
+			var pa: Vector3 = (s2r * skel.get_bone_global_rest(a)).origin
+			var pb: Vector3 = (s2r * skel.get_bone_global_rest(b)).origin
+			var seg: Vector3 = pb - pa
+			# CylinderMesh: top_radius at +Y -> +Y points back up the segment (wide end at the upper joint)
+			var tube := _part(Clay._cyl(sg[2], sg[3], seg.length() * 1.02, 16), robe)
+			tube.basis = Basis(Quaternion(Vector3.UP, (-seg).normalized()))
+			attach(sg[0], tube, seg * 0.5)
+		attach("calf_" + sd, _part(Clay._sph(0.08), robe), Vector3.ZERO)   # round knee (no seam when the leg bends)
+
+## Round 4 (spec 4 M1.1): Hades seated: one draped lap piece over both thighs (rounded, two folds) instead of the two
+## flat slabs. It rides on the left thigh (both thighs move together in Sitting_Idle) and spans to the right one.
+## Rest pose: the thigh points down (-Y), so rest +Z (front) is the top of the lap when he sits.
+func _lap(robe: Material, fold: Material) -> void:
+	var s2r := _skel_to_rig()
+	var a := skel.find_bone("thigh_l"); var b := skel.find_bone("calf_l"); var r := skel.find_bone("thigh_r")
+	if a < 0 or b < 0 or r < 0: return
+	var pa: Vector3 = (s2r * skel.get_bone_global_rest(a)).origin
+	var pb: Vector3 = (s2r * skel.get_bone_global_rest(b)).origin
+	var pr: Vector3 = (s2r * skel.get_bone_global_rest(r)).origin
+	var mid: Vector3 = (pb - pa) * 0.5 + (pr - pa) * 0.5   # between both thighs, half way to the knee
+	var L: float = (pb - pa).length()
+	attach("thigh_l", _part(Clay._sph(1.0), robe, Vector3.ZERO, Vector3(0.22, L * 0.56, 0.115)), mid + Vector3(0, 0.0, 0.012))
+	for x in [-0.07, 0.065]:   # two folds running down the lap
+		attach("thigh_l", _part(Clay._cyl(0.016, 0.022, L * 0.8, 10), fold), mid + Vector3(x, -0.02, 0.118))
 
 func _robe(robe: Material, trim: Material, flare := 0.46, hood := true) -> void:
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
@@ -441,10 +495,21 @@ func _dress_npc(k: String) -> void:
 			for i in 9:   # wheat crown
 				var a := -1.3 + i * 0.325
 				attach("Head", _part(Clay._cyl(0.012, 0.02, 0.22, 5), gold), Vector3(sin(a) * 0.13, 0.22, -cos(a) * 0.06), Vector3(-12, 0, -a * 20))
-			var sick := Node3D.new(); sick.name = "Prop"
-			sick.add_child(_part(Clay._cyl(0.022, 0.022, 0.4, 8), Clay.mat(Color(0.4, 0.28, 0.16), 0.5)))
-			sick.add_child(_glow_part(Clay._cyl(0.25, 0.25, 0.02, 16), Color(0.7, 1.0, 0.5), 1.6, Vector3(0.12, 0.22, 0), Vector3(1, 1, 0.25), Vector3(90, 0, 0)))
-			attach("hand_r", sick, Vector3(0, 0, 0.02))
+			# round 4 (spec 4 M1.3): a wheat sheaf (was one flat pale-green disc): 7 fanned stalks, a straw tie where the
+			# hand holds it (prop +Y = ears; the poses grip about 0.1 below the centre) and 7 golden ears on top
+			var sheaf := Node3D.new(); sheaf.name = "Prop"
+			var stalk := Clay.mat(Color(0.72, 0.60, 0.28), 0.6, true, 0.006)
+			var ear := Clay.mat(Color(0.95, 0.78, 0.36), 0.8, true, 0.006)
+			for i in 7:   # each stalk turns about the tie: fanned out sideways (Z) and a little front/back (X)
+				var t := (i - 3) / 3.0
+				var piv := Node3D.new()
+				piv.position = Vector3(t * 0.012, 0.1, ((i % 2) - 0.5) * 0.016)
+				piv.rotation_degrees = Vector3(((i % 2) - 0.5) * 8.0, 0, -t * 11.0)
+				piv.add_child(_part(Clay._cyl(0.007, 0.009, 0.55, 6), stalk, Vector3(0, 0.075, 0)))
+				piv.add_child(_part(Clay._sph(0.022), ear, Vector3(0, 0.40, 0), Vector3(0.8, 2.6, 0.8)))
+				sheaf.add_child(piv)
+			sheaf.add_child(_part(Clay._cyl(0.04, 0.042, 0.035, 12), Clay.mat(Color(0.55, 0.36, 0.18), 0.5, true, 0.006), Vector3(0, 0.1, 0)))
+			attach("hand_r", sheaf, Vector3(0, 0, 0.02))
 		"nyx":
 			scale = Vector3.ONE * 1.02
 			_skin(Color(0.55, 0.50, 0.68), 0.8)
@@ -454,9 +519,13 @@ func _dress_npc(k: String) -> void:
 			_q_garment(Q_FP, ["Body"], Color(0.40, 0.28, 0.62)); _q_garment(Q_FR, ["Pauldron"], Color(0.55, 0.42, 0.85))
 			_eyes(Color(0.85, 0.75, 1.0), 4.0)
 			attach("Head", _glow_part(Clay._cyl(0.24, 0.24, 0.015, 24), Color(0.75, 0.6, 1.0), 2.2), Vector3(0, 0.2, -0.08), Vector3(-75, 0, 0))
-			for i in 9:   # stars sewn into the robe
-				var a := i * 0.7
-				attach("pelvis", _glow_part(Clay._sph(0.018), Color(0.9, 0.85, 1.0), 4.0), Vector3(sin(a) * (0.3 + i * 0.015), -0.2 - i * 0.08, cos(a) * (0.3 + i * 0.015)))
+			# stars sewn into the hem, ON the skirt surface (round 4, spec 4 M1.4: round 3 put them inside the skirt
+			# at 0.3-0.42 m, so only the front one poked out at the hip as a lone white dot in every Nyx portrait)
+			for i in 12:
+				var a := i * TAU / 12.0 + 0.2
+				var y := -0.72 - (i % 3) * 0.07
+				var rr := 0.3 + 0.28 * (-0.3 - y) / 0.6 + 0.004
+				attach("pelvis", _glow_part(Clay._sph(0.014), Color(0.9, 0.85, 1.0), 3.0), Vector3(sin(a) * rr, y, cos(a) * rr))
 		"charon":
 			scale = Vector3.ONE * 1.06
 			_skin(Color(0.30, 0.24, 0.36), 0.6)
@@ -468,8 +537,9 @@ func _dress_npc(k: String) -> void:
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(-0.045, 0.03, 0.15))
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(0.045, 0.03, 0.15))
 			var oar := Node3D.new(); oar.name = "Prop"
-			oar.add_child(_part(Clay._cyl(0.025, 0.025, 1.8, 8), Clay.mat(Color(0.3, 0.22, 0.15), 0.5)))
-			oar.add_child(_part(Clay._box(Vector3(0.16, 0.42, 0.03)), trim, Vector3(0, 0.95, 0)))
+			# round 4 (spec 4 M1.5): 1.8 -> 1.5 m so the blade stays >= 24 px inside the portrait canvas
+			oar.add_child(_part(Clay._cyl(0.025, 0.025, 1.5, 8), Clay.mat(Color(0.3, 0.22, 0.15), 0.5)))
+			oar.add_child(_part(Clay._box(Vector3(0.16, 0.36, 0.03)), trim, Vector3(0, 0.78, 0)))
 			attach("hand_r", oar, Vector3(0, 0, 0.02))
 		"hades":
 			scale = Vector3.ONE * 1.1
@@ -477,6 +547,7 @@ func _dress_npc(k: String) -> void:
 			_q_body(false, Color(0.86, 0.80, 0.80), ["Hair_SimpleParted", "Hair_Beard"], Color(0.08, 0.06, 0.07))
 			var robe := Clay.mat(Color(0.10, 0.06, 0.07), 0.6); var crim := Clay.mat(Color(0.55, 0.10, 0.08), 0.7)
 			_robe(robe, crim, 0.56, false)
+			_lap(robe, Clay.mat(Color(0.16, 0.09, 0.10), 0.6))
 			if not q_on:
 				attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
 				attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))

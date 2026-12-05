@@ -92,25 +92,27 @@ const LIB := {
 			"prop": {"dir": Vector3(-0.3, 0.9, 0.2), "grip": -0.1}},
 	},
 	"nyx": {
-		# still, distant: arms down, hands open and turned out, feet together, head level
+		# round 4 (spec 4 M1.2; personality: cool, amused, slow). Round 3's three poses were all "arms down, a little
+		# open" (within-speaker IoU 0.8+). Now three silhouettes:
+		# talk: weight on one hip, the left hand on that hip (elbow out), the right hand lifted to her chin, head tilted
 		"talk": {"clip": "Idle", "t": 0.9,
-			"aim": {"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.32, -0.94, 0.12), "hand_r": Vector3(-0.5, -0.82, 0.25),
-				"upperarm_l": Vector3(0.2, -0.98, 0.05), "lowerarm_l": Vector3(0.32, -0.94, 0.12), "hand_l": Vector3(0.5, -0.82, 0.25),
-				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
-			"turn": [["Head", Y, 6.0]]},
-		# offer: one hand lowered toward you, palm down, letting the shadow fall (round 3: low, so the four god
-		# offers read as four silhouettes: Boreas up and out, Demeter level, Hephaestus close and bent, Nyx low)
+			"aim": {"upperarm_r": Vector3(-0.32, -0.62, 0.72), "lowerarm_r": Vector3(0.45, 0.84, 0.3), "hand_r": Vector3(0.3, 0.9, 0.3),
+				"upperarm_l": Vector3(0.66, -0.68, -0.3), "lowerarm_l": Vector3(-0.5, -0.42, 0.55), "hand_l": Vector3(-0.6, -0.5, 0.4),
+				"thigh_l": Vector3(0.06, -1.0, 0.02), "thigh_r": Vector3(-0.1, -1.0, 0.06)},
+			"turn": [["spine_01", Z, 6.0], ["spine_03", Z, -4.0], ["Head", Z, 9.0], ["Head", Y, 10.0], ["Head", X, -4.0]]},
+		# offer: the left arm stretched to the player at shoulder height, palm up; the right hand draws her robe back
 		"offer": {"clip": "Idle", "t": 1.6,
-			"aim": {"upperarm_l": Vector3(0.4, -0.6, 0.7), "lowerarm_l": Vector3(0.45, -0.42, 0.78), "hand_l": Vector3(0.5, -0.55, 0.66),
-				"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.3, -0.94, 0.15),
+			"aim": {"upperarm_l": Vector3(0.62, 0.06, 0.78), "lowerarm_l": Vector3(0.58, 0.1, 0.8), "hand_l": Vector3(0.6, 0.18, 0.78),
+				"upperarm_r": Vector3(-0.45, -0.86, -0.22), "lowerarm_r": Vector3(-0.42, -0.9, 0.05), "hand_r": Vector3(-0.5, -0.85, 0.1),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
-			"turn": [["Head", Y, 14.0], ["Head", X, 6.0]]},
-		# upgrade: both arms open a little from the body, palms out, a slow nod
+			"turn": [["spine_02", Y, 14.0], ["spine_03", X, -3.0], ["Head", Y, 12.0], ["Head", X, 6.0], ["Head", Z, -5.0]]},
+		# upgrade: both hands raised to the chest around a small night orb, elbows out wide, head tilted down to it
 		"upgrade": {"clip": "Idle", "t": 2.2,
-			"aim": {"upperarm_r": Vector3(-0.6, -0.78, 0.15), "lowerarm_r": Vector3(-0.7, -0.6, 0.38), "hand_r": Vector3(-0.8, -0.3, 0.5),
-				"upperarm_l": Vector3(0.6, -0.78, 0.15), "lowerarm_l": Vector3(0.7, -0.6, 0.38), "hand_l": Vector3(0.8, -0.3, 0.5),
+			"aim": {"upperarm_r": Vector3(-0.7, -0.55, 0.45), "lowerarm_r": Vector3(0.65, 0.12, 0.75), "hand_r": Vector3(0.55, 0.3, 0.75),
+				"upperarm_l": Vector3(0.7, -0.55, 0.45), "lowerarm_l": Vector3(-0.65, 0.12, 0.75), "hand_l": Vector3(-0.55, 0.3, 0.75),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
-			"turn": [["Head", X, 14.0], ["Head", Y, 6.0]]},
+			"turn": [["spine_03", X, -4.0], ["Head", X, 16.0], ["Head", Z, -10.0], ["Head", Y, 8.0]],
+			"orb": {"color": Color(0.62, 0.45, 1.0), "at": Vector3(0.01, 1.33, 0.36), "r": 0.07}},
 	},
 	"charon": {
 		# hunched, silent: bent forward over the oar, both hands on it
@@ -191,6 +193,16 @@ static func apply(fig: Node3D, key: String, ctx := "talk", sway := 0.0) -> PoseM
 			mod._prop_scale = mod.prop.global_transform.basis.get_scale()
 			mod.prop_dir = p.prop.dir
 			mod.prop_grip = float(p.prop.grip)
+	# round 4 (Nyx upgrade): a small glowing orb held in front of the figure (rig space position), only for that pose
+	for o in fig.find_children("PoseOrb", "Node3D", true, false): o.queue_free()
+	if p.has("orb"):
+		var orb := Node3D.new(); orb.name = "PoseOrb"
+		var oc: Color = p.orb.color
+		orb.add_child(Clay._mi(Clay._sph(float(p.orb.r)), Clay.glow(oc.lightened(0.35), 3.5)))
+		var l := OmniLight3D.new(); l.light_color = oc; l.light_energy = 1.6; l.omni_range = 1.2
+		orb.add_child(l)
+		fig.add_child(orb)
+		orb.position = p.orb.at
 	if "loco_idle" in fig: fig.set("loco_idle", String(p.get("clip", "Idle")))
 	var ap: AnimationPlayer = fig.get("ap")
 	if ap and ap.has_animation(String(p.get("clip", "Idle"))):
