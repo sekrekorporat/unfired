@@ -28,6 +28,8 @@ func _ready() -> void:
 		for c in cx: jobs.append([key, c])
 	# the boon pickup: the clay child raises the chosen god's orb, one render per god colour
 	for g in Data.GODS: jobs.append(["player", "receive", g])
+	# round 5 (spec 5 M1.6): the title key art, the whole clay child in its sword stance, blade inside the canvas
+	jobs.append(["player", "title"])
 	for j in jobs:
 		if only != "" and j[0] != only: continue
 		await _render(j[0], j[1], j[2] if j.size() > 2 else "")
@@ -95,12 +97,13 @@ func _render(key: String, ctx := "talk", gkey := "") -> void:
 	var d := 4.35 * s
 	if key == "kilnwarden": d = 4.7 * s
 	if key == "player" and ctx == "receive": cy = 1.55 * s; d = 4.6 * s
+	if key == "player" and ctx == "title": cy = 0.86; d = 5.3   # whole figure (1.57 m) about 1130 px of 1400, feet inside
 	cam.position = Vector3(0, cy - 0.12 * s, d)
 	cam.look_at(Vector3(0, cy, 0))
 	cam.current = true
 	for i in 20: await get_tree().process_frame
 	if gkey != "": _orb(f, gkey)
-	if not pose.is_empty():
+	if not pose.is_empty() and ctx != "title":
 		Poses.apply(f, key, ctx)
 	for i in 30: await get_tree().process_frame
 	await RenderingServer.frame_post_draw

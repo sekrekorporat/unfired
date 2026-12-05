@@ -13,7 +13,11 @@ var stops := []             # list of {type, enemies?}
 var idx := -1
 var world: Node3D
 var active_enemies := 0
-var awaiting := ""          # "", "doors", "boons", "shop", "surface"
+var awaiting := ""          # "", "doors", "boons", "receive", "shop", "surface"
+## Round 5 (spec 5 M2.1): the boon-received moment plays in the CLEARED room for this long (game time: a pause
+## holds it; Space / E skips it), and only then does the next room load.
+const RECEIVE_S := 1.6
+var _recv_tok := 0
 var pending_doors := []
 var pending_boons := []
 var curse_left := 0
@@ -55,6 +59,8 @@ func _spawn_player() -> void:
 	player.global_position = Vector3(0, 0, 6)
 
 func _next_stop() -> void:
+	# round 5 (spec 5 M2.1): safety net, no receive card ever carries into the next room
+	if ui and ui.has_method("clear_receive"): ui.clear_receive()
 	idx += 1
 	if idx >= stops.size():
 		return
@@ -193,7 +199,8 @@ func choose_door(i: int) -> void:
 				var b: Dictionary = Data.boon_by_id(String(Game.boons[slot].id))
 				if b.has("god") and Data.GODS.has(b.god):
 					_say(Data.GODS[b.god].name, "upgrade")
-			_advance()
+			# round 5 (spec 5 M2.1): the next room loads only after the upgrade line is closed (E / Space, or its timer)
+			_after_line(_advance)
 		"shards": Game.add_shards(15); _advance()
 		"embers": Game.add_embers(5); _advance()
 		_: _advance()
@@ -237,17 +244,50 @@ func choose_boon(i: int) -> void:
 	if i < 0 or i >= pending_boons.size(): i = 0
 	var c = pending_boons[i]
 	Game.add_boon(c.boon, c.rarity, 1)
-	if ui and ui.has_method("show_receive") and Data.GODS.has(String(c.boon.get("god", ""))):
-		ui.show_receive(String(c.boon.name), Data.GODS[c.boon.god].name, String(c.rarity))
-	# duo notice
-	if Game.active_duos().size() > 0:
-		_say("Boreas", "duo")
+	if ui: ui.hide_boons()
+	# round 5 (spec 5 M2.1, QA 4 bug 1): the receive moment plays HERE, in the cleared room, before the next room
+	# exists (round 4 showed it and loaded the next room in the same frame, so the portrait stood over a live fight)
+	var duo := Game.active_duos().size() > 0
+	if duo:
 		var sc:Dictionary = Save.data.ledger_prog.get("duos_seen", {})
 		for d in Game.active_duos(): sc[d.id] = true
 		Save.data.ledger_prog["duos_seen"] = sc
-	awaiting = ""
-	if ui: ui.hide_boons()
-	_advance()
+	var then := func():
+		if duo:
+			_say("Boreas", "duo")
+			_after_line(_advance)
+		else:
+			_advance()
+	if ui and ui.has_method("show_receive") and Data.GODS.has(String(c.boon.get("god", ""))):
+		_receive(String(c.boon.name), Data.GODS[c.boon.god].name, String(c.rarity), then)
+	else:
+		awaiting = ""
+		then.call()
+
+## Round 5 (spec 5 M2.1): show the receive card, hold it RECEIVE_S of game time (paused = held), let Space / E skip
+## it, close it, then call `then` (the next room, or the duo line first).
+func _receive(boon_name: String, god: String, rarity: String, then: Callable) -> void:
+	awaiting = "receive"
+	_recv_tok += 1
+	var tok := _recv_tok
+	ui.show_receive(boon_name, god, rarity)
+	var done := func():
+		if tok != _recv_tok or awaiting != "receive": return
+		awaiting = ""
+		if ui.has_method("clear_receive"): ui.clear_receive()
+		then.call()
+	if "receive_skip" in ui: ui.receive_skip = done
+	if is_inside_tree(): get_tree().create_timer(RECEIVE_S, false).timeout.connect(done)
+	else: done.call()
+
+## Round 5 (spec 5 M2.1): run cb once the current talk line is closed (by key or its own timer, at most 10 s).
+func _after_line(cb: Callable) -> void:
+	awaiting = "line"
+	var go := func():
+		if awaiting == "line": awaiting = ""
+		cb.call()
+	if ui and ui.has_method("when_line_done"): ui.when_line_done(go, 10.0)
+	else: go.call()
 
 # ---------- shop / heal / fate ----------
 func _open_shop() -> void:
@@ -356,6 +396,7 @@ func surface_choice(choice: String) -> void:
 	Save.data["last_cause"] = "clear"
 	Game.end_run(true)
 	finished = true
+	Audio.music("hub")   # round 5 (SOUND 4 item 3 / spec 5 M2.5): the ending plays under the hub cue
 	if ui: ui.show_ending(e, _run_stats(true))
 
 # ---------- death ----------
@@ -363,6 +404,7 @@ func on_player_death() -> void:
 	if finished: return
 	finished = true
 	Audio.play("death")
+	Audio.music("")   # round 5 (SOUND 4 item 3 / spec 5 M2.5): the run music stops on death
 	Save.data["last_cause"] = _cause_of_death()   # Ananke greets you with it in the workshop
 	Game.end_run(false)
 	if ui: ui.show_run_over(_cause_of_death(), _run_stats(false), self)
