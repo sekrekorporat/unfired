@@ -400,7 +400,8 @@ func _dress_npc(k: String) -> void:
 	match k:
 		"boreas":
 			_skin(Color(0.70, 0.80, 0.88), 0.8)
-			_q_body(false, Color(0.80, 0.90, 1.0), ["Hair_Long", "Hair_Beard"], Color(0.88, 0.93, 1.0))
+			# Hair_Buzzed under Hair_Long covers the crown (Hair_Long alone left a bare band above the brow; spec 3 P1 c)
+			_q_body(false, Color(0.80, 0.90, 1.0), ["Hair_Buzzed", "Hair_Long", "Hair_Beard"], Color(0.88, 0.93, 1.0))
 			var robe := Clay.mat(Color(0.30, 0.50, 0.70), 0.8); var trim := Clay.mat(Color(0.92, 0.96, 1.0), 0.9)
 			_robe(robe, trim, 0.5, false)
 			_q_garment(Q_MP, ["Body"], Color(0.62, 0.80, 1.0))

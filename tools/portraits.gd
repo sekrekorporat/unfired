@@ -20,6 +20,7 @@ func _ready() -> void:
 	if "--out" in a: out = a[a.find("--out") + 1]
 	var only := ""
 	if "--only" in a: only = a[a.find("--only") + 1]
+	if "--width" in a: width = int(a[a.find("--width") + 1])
 	var jobs := []
 	for key in KINDS:
 		var cx: Array = Poses.contexts(key)
@@ -55,11 +56,15 @@ func _orb(f: Node3D, gkey: String) -> void:
 	orb.add_child(l)
 	f.call("attach", "hand_l", orb, dir * 1.9)
 
+## --width N: a wider canvas for a set whose reach still touches the 1500 px edge (same height and vertical fov,
+## so the figure keeps its size and the UI, which places a portrait by height and centre, shows it the same)
+var width := 1500
+
 func _render(key: String, ctx := "talk", gkey := "") -> void:
 	var sv := SubViewport.new()
 	# round 3: 900 -> 1500 wide (same height, same vertical fov, so the same figure size): the held-out hands of the
 	# offer/upgrade/trade poses, Boreas' flung arm, the hammer and the oar were cut by the 900 px canvas edge
-	sv.size = Vector2i(1500, 1400)
+	sv.size = Vector2i(width, 1400)
 	sv.transparent_bg = true
 	sv.own_world_3d = true
 	sv.msaa_3d = Viewport.MSAA_4X
