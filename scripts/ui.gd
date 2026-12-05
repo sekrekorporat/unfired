@@ -375,8 +375,9 @@ func _draw_enemy_bars() -> void:
 	if cam == null: return
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not is_instance_valid(e) or not (e is Node3D) or not e.get("alive"): continue
-		var k := String(e.get("kind"))
-		if k == "boss": continue
+		var kv = e.get("kind")   # the Kilnwarden (kilnwarden.gd) has no "kind": String(null) threw every frame of the boss fight
+		if kv == null or String(kv) == "boss": continue   # the boss has its own bar
+		var k := String(kv)
 		var hp := float(e.get("hp")); var mx := float(e.get("maxhp"))
 		if mx <= 0.0 or hp >= mx or hp <= 0.0: continue
 		var top: Vector3 = (e as Node3D).global_position + Vector3(0, float(_BAR_H.get(k, 1.9)), 0)

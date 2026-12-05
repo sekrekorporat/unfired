@@ -345,14 +345,15 @@ func _title_by_keys() -> bool:
 func _boon_by_keys(run) -> bool:
 	# (c) a boon is taken with the keyboard only: Right, Left, Enter on the focused card
 	await _wait(3)
-	var n0: int = Game.boons.size()
+	# boons in a slot go to Game.boons, passive ones to Game.passives: count both (pass 2 of round 3 offered a passive first)
+	var n0: int = Game.boons.size() + Game.passives.size()
 	var f0 := _focus_text()
 	await _tap(KEY_RIGHT)
 	var f1 := _focus_text()
 	await _tap(KEY_LEFT)
 	await _tap(KEY_ENTER)
 	await _wait(4)
-	var n1: int = Game.boons.size()
+	var n1: int = Game.boons.size() + Game.passives.size()
 	var ok: bool = run.awaiting != "boons" and main.ui._modal_name != "boons" and n1 >= 1
 	_ok(ok, "(c) boon taken with keys only (focus '%s' -> '%s', boons %d -> %d, awaiting=%s)" % [f0.left(24), f1.left(24), n0, n1, run.awaiting])
 	return ok
