@@ -783,6 +783,8 @@ func _hit_shot(run) -> void:
 	var ew := _nearest_box_w()
 	await _shot("02c_hit")
 	_ok(sparks.size() >= 1 and nums >= 1 and sp_px >= 1.5 * ew, "02c_hit: %d spark(s) %d px wide vs nearest enemy box %d px (>= 1.5x), %d number(s)" % [sparks.size(), int(sp_px), int(ew), nums])
+	# round 5 (spec 5 Packages): SIDE A's checks live in tests/side_checks.gd (static func run(t), a coroutine)
+	if ResourceLoader.exists("res://tests/side_checks.gd"): await load("res://tests/side_checks.gd").run(self)
 
 func _alive_numbers() -> int:
 	var n := 0
