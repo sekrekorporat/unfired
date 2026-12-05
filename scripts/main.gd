@@ -2,9 +2,14 @@ extends Node3D
 ## Main — screen manager, fixed ~50° follow camera, kiln environment + drifting embers,
 ## pause input. In group "main". Owns the UI layer and swaps the hub/run worlds.
 
-const CAM_PITCH := -52.0
+# Hades-matched camera (measured from Hades 1/2 gameplay frames, 5 Dec 2026): orthographic
+# projection (verticals stay vertical, no perspective lean), ~30° elevation (2:1 dimetric:
+# circles on the floor read at ~0.5 height/width), yaw 45° so floor squares read as diamonds.
+const CAM_PITCH := -30.0
 const CAM_YAW := 45.0
-const CAM_OFF := Vector3(0, 11.8, 9.2)
+const CAM_DIST := 40.0
+const CAM_SIZE := 15.5
+const CAM_OFF := Vector3(0, CAM_DIST * 0.5, CAM_DIST * 0.8660254)
 const CAM_LERP := 8.0
 
 var cam: Camera3D
@@ -27,7 +32,7 @@ func apply_biome(b: Dictionary) -> void:
 	_env.ambient_light_color = b.amb
 	_env.ambient_light_energy = 0.5
 	_env.fog_light_color = b.fog
-	_env.fog_density = 0.012
+	_env.fog_density = 0.005
 	_sun.light_color = b.sun
 
 func _ready() -> void:
@@ -56,7 +61,7 @@ func _build_env() -> void:
 	env.ambient_light_energy = 0.7
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.35, 0.15, 0.08)
-	env.fog_density = 0.015
+	env.fog_density = 0.006
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.45
@@ -80,7 +85,10 @@ func _build_camera() -> void:
 	cam = Camera3D.new()
 	cam.rotation_degrees = Vector3(CAM_PITCH, CAM_YAW, 0)
 	cam.position = cam_offset()
-	cam.fov = 42
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = CAM_SIZE
+	cam.near = 0.5
+	cam.far = 200.0
 	add_child(cam)
 	cam.current = true
 

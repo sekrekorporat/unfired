@@ -5,7 +5,7 @@ Reference only: we study *how* Hades (Supergiant, 2020) and Hades II look and re
 ## 1. What Hades does (sources at the bottom)
 
 **Camera**
-- Fixed 3/4 isometric view, roughly 45° yaw and 50–55° pitch.
+- Fixed 3/4 isometric view, 45° yaw. **Corrected 5 Dec after measuring Hades 1/2 gameplay frames (YouTube, via the exit node):** the projection is orthographic (pillars stay perfectly vertical, no perspective lean) and the elevation is about 30° (round floor areas read at ~0.5 height/width, floor squares read as 2:1 diamonds). The first guess of 50–55° perspective looked too top-down and too close.
 - The camera never rotates. Rooms are designed for that single angle, so back walls are tall and dressed, while the near side stays low or open so the player is never hidden.
 
 **Characters**
@@ -51,7 +51,7 @@ Reference only: we study *how* Hades (Supergiant, 2020) and Hades II look and re
 - Materials: terracotta, glaze, kiln brick, basalt, ash and frost-crackle.
 
 **Camera**
-- 45° yaw, −52° pitch, FOV 42, distance about 15 m. Movement input is rotated by the same 45°.
+- Orthographic, 45° yaw, −30° pitch, ortho size 15.5 (the player is ~8% of screen height, like Zagreus/Melinoë). Movement input is rotated by the same 45°. Fog density lowered to 0.005 for the longer camera distance. (Was perspective −52°/FOV 42 until 5 Dec 14:10.)
 - The far (north and west) walls are tall colonnades. The near (south and east) edges have only a low broken balustrade, with dark foreground silhouettes below the floor line.
 
 **Ink and toon rules (scripts/clay.gd)**

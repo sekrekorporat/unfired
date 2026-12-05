@@ -29,7 +29,11 @@ func _ready() -> void:
 		f.rotation.y = deg_to_rad(45)
 		figs.append(f)
 	cam = Camera3D.new(); add_child(cam)
-	cam.fov = 30
+	# same camera as the game (scripts/main.gd): orthographic, 30° elevation, yaw 45°
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.rotation_degrees = Vector3(-30, 45, 0)
+	cam.size = 7.0
+	cam.near = 0.5; cam.far = 200.0
 	cam.current = true
 	set_process(true)
 
@@ -46,9 +50,9 @@ func _process(dt: float) -> void:
 	var along: float = lerp(-6.0, 5.6, smoothstep(0.0, 1.0, k))
 	var right := Vector3(1, 0, -1).normalized()
 	var target := right * along + Vector3(0, 1.1, 0)
-	var dist: float = lerp(6.5, 7.5, k)
-	cam.position = target + Vector3(0, dist * 0.42, dist).rotated(Vector3.UP, deg_to_rad(45 + 12 * sin(t * 0.6)))
-	cam.look_at(target)
+	cam.size = lerp(6.0, 12.0, smoothstep(0.55, 1.0, k))
+	if k > 0.55: target = target.lerp(Vector3(0, 1.1, 0), smoothstep(0.55, 1.0, k))
+	cam.position = target + Vector3(0, 20.0, 34.64).rotated(Vector3.UP, deg_to_rad(45))
 	if frame % 45 == 20:
 		for i in figs.size():
 			if acts[i] != "" and figs[i].has_method("act"): figs[i].act(acts[(i + frame / 45) % acts.size()] if acts[(i + frame / 45) % acts.size()] != "" else "attack", 1.0)

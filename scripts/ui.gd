@@ -18,6 +18,7 @@ var boss_bar: ProgressBar
 var dlg_box: PanelContainer
 var dlg_who: Label
 var dlg_txt: Label
+var hp_lbl: Label
 var modal: PanelContainer      # the one active overlay
 var paused := false
 var _modal_name := ""
@@ -25,12 +26,13 @@ var _modal_name := ""
 const GOLD := Color(0.88, 0.66, 0.32)
 const FONT_BODY := preload("res://art/fonts/Marcellus-Regular.ttf")
 const FONT_HEAD := preload("res://art/fonts/Cinzel.ttf")
+static var FONT_NUM: FontVariation
 
 ## v2 look: inked gold-trimmed panels, Marcellus body text, Cinzel headings, outlined labels.
 func _make_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font = FONT_BODY
-	th.default_font_size = 19
+	th.default_font_size = 22
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color(0.085, 0.045, 0.055, 0.93)
 	panel.border_color = GOLD; panel.set_border_width_all(2)
@@ -66,6 +68,9 @@ func _make_theme() -> Theme:
 	return th
 
 func _ready() -> void:
+	if FONT_NUM == null:
+		FONT_NUM = FontVariation.new(); FONT_NUM.base_font = FONT_HEAD
+		FONT_NUM.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
 	add_to_group("hud")
 	layer = 10
 	if get_tree() and get_tree().root: get_tree().root.theme = _make_theme()
@@ -83,33 +88,72 @@ func _build_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
+	# --- v2 HUD (Hades-like layout): health bottom-left with Plea gauge above it, boons stacked
+	# above that, currencies top-right, room nameplate top-centre. Big outlined text for readability.
+	var hp_frame := PanelContainer.new()
+	var hfs := StyleBoxFlat.new(); hfs.bg_color = Color(0.05, 0.02, 0.03, 0.85)
+	hfs.border_color = GOLD; hfs.set_border_width_all(2); hfs.set_corner_radius_all(3)
+	hfs.set_content_margin_all(8); hfs.shadow_color = Color(0, 0, 0, 0.6); hfs.shadow_size = 6
+	hp_frame.add_theme_stylebox_override("panel", hfs)
+	hp_frame.position = Vector2(36, 1080 - 128)
+	root.add_child(hp_frame)
+	var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 6)
+	hp_frame.add_child(hv)
+	var hrow := HBoxContainer.new(); hrow.add_theme_constant_override("separation", 12)
+	hv.add_child(hrow)
+	hp_lbl = Label.new(); hp_lbl.text = "80 / 80"
+	hp_lbl.add_theme_font_override("font", FONT_NUM)
+	hp_lbl.add_theme_font_size_override("font_size", 34)
+	hp_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.85))
+	hp_lbl.add_theme_constant_override("outline_size", 8)
+	hp_lbl.custom_minimum_size = Vector2(150, 0)
+	hrow.add_child(hp_lbl)
 	hp_bar = ProgressBar.new()
 	hp_bar.min_value = 0; hp_bar.max_value = 80; hp_bar.value = 80
-	hp_bar.custom_minimum_size = Vector2(320, 26)
-	hp_bar.position = Vector2(30, 30)
-	hp_bar.add_theme_color_override("font_color", BONE)
-	root.add_child(hp_bar)
-
+	hp_bar.show_percentage = false
+	hp_bar.custom_minimum_size = Vector2(380, 30)
+	hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var hpf := StyleBoxFlat.new(); hpf.bg_color = Color(0.82, 0.16, 0.10); hpf.set_corner_radius_all(2)
+	hpf.border_color = Color(1.0, 0.55, 0.35); hpf.border_width_top = 2
+	hp_bar.add_theme_stylebox_override("fill", hpf)
+	var hpb := StyleBoxFlat.new(); hpb.bg_color = Color(0.12, 0.04, 0.04, 0.95); hpb.set_corner_radius_all(2)
+	hpb.border_color = Color(0, 0, 0); hpb.set_border_width_all(2)
+	hp_bar.add_theme_stylebox_override("background", hpb)
+	hrow.add_child(hp_bar)
+	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 12)
+	hv.add_child(prow)
+	var pl := Label.new(); pl.text = "PLEA"
+	pl.add_theme_font_override("font", FONT_NUM); pl.add_theme_font_size_override("font_size", 20)
+	pl.add_theme_color_override("font_color", GOLD); pl.custom_minimum_size = Vector2(150, 0)
+	prow.add_child(pl)
 	plea_bar = ProgressBar.new()
 	plea_bar.min_value = 0; plea_bar.max_value = 100; plea_bar.value = 0
 	plea_bar.show_percentage = false
-	plea_bar.custom_minimum_size = Vector2(320, 12)
-	plea_bar.position = Vector2(30, 62)
+	plea_bar.custom_minimum_size = Vector2(380, 14)
+	plea_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var pf := StyleBoxFlat.new(); pf.bg_color = GOLD; pf.set_corner_radius_all(2)
 	plea_bar.add_theme_stylebox_override("fill", pf)
-	root.add_child(plea_bar)
+	prow.add_child(plea_bar)
 
-	curr_lbl = _mklabel(root, Vector2(30, 82), "Shards 0   Embers 0   Obols 0")
-	boon_lbl = _mklabel(root, Vector2(30, 108), "")
-	boon_lbl.custom_minimum_size = Vector2(520, 24)
+	curr_lbl = _mklabel(root, Vector2(1920 - 1110, 1080 - 64), "")
+	curr_lbl.custom_minimum_size = Vector2(1074, 0)
+	curr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	curr_lbl.add_theme_font_override("font", FONT_NUM)
+	curr_lbl.add_theme_font_size_override("font_size", 28)
+	curr_lbl.add_theme_constant_override("outline_size", 8)
+	boon_lbl = _mklabel(root, Vector2(36, 1080 - 172), "")
+	boon_lbl.custom_minimum_size = Vector2(700, 30)
+	boon_lbl.add_theme_font_size_override("font_size", 22)
+	boon_lbl.add_theme_color_override("font_color", Color(0.98, 0.86, 0.62))
+	boon_lbl.add_theme_constant_override("outline_size", 7)
 
-	room_lbl = _mklabel(root, Vector2(0, 30), "")
-	room_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	room_lbl.position = Vector2(760, 30)
-	room_lbl.add_theme_font_override("font", FONT_HEAD)
-	room_lbl.add_theme_font_size_override("font_size", 24)
-	room_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.58))
-	room_lbl.add_theme_constant_override("outline_size", 7)
+	room_lbl = _mklabel(root, Vector2(0, 26), "")
+	room_lbl.custom_minimum_size = Vector2(1920, 0)
+	room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	room_lbl.add_theme_font_override("font", FONT_NUM)
+	room_lbl.add_theme_font_size_override("font_size", 32)
+	room_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
+	room_lbl.add_theme_constant_override("outline_size", 9)
 
 	prompt_lbl = _mklabel(root, Vector2(0, 0), "")
 	prompt_lbl.position = Vector2(660, 760)
@@ -121,10 +165,11 @@ func _build_hud() -> void:
 	boss_box.custom_minimum_size = Vector2(800, 40)
 	boss_box.visible = false
 	root.add_child(boss_box)
-	var bn := Label.new(); bn.text = "THE KILNWARDEN"; bn.add_theme_color_override("font_color", WARM)
+	var bn := Label.new(); bn.text = "THE KILNWARDEN"; bn.add_theme_color_override("font_color", GOLD)
+	bn.add_theme_font_override("font", FONT_NUM); bn.add_theme_font_size_override("font_size", 30)
 	bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_box.add_child(bn)
-	boss_bar = ProgressBar.new(); boss_bar.custom_minimum_size = Vector2(800, 20)
+	boss_bar = ProgressBar.new(); boss_bar.custom_minimum_size = Vector2(800, 26)
 	boss_bar.show_percentage = false
 	boss_box.add_child(boss_bar)
 
@@ -137,11 +182,14 @@ func _build_hud() -> void:
 	var dv := VBoxContainer.new(); dlg_box.add_child(dv)
 	dlg_who = Label.new(); dlg_who.add_theme_color_override("font_color", WARM)
 	dlg_who.add_theme_font_override("font", FONT_HEAD)
-	dlg_who.add_theme_font_size_override("font_size", 26)
+	dlg_who.add_theme_font_override("font", FONT_NUM)
+	dlg_who.add_theme_font_size_override("font_size", 30)
+	dlg_who.add_theme_color_override("font_color", GOLD)
 	dv.add_child(dlg_who)
 	dlg_txt = Label.new(); dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dlg_txt.custom_minimum_size = Vector2(1160, 80)
-	dlg_txt.add_theme_font_size_override("font_size", 20)
+	dlg_txt.add_theme_font_size_override("font_size", 25)
+	dlg_txt.add_theme_color_override("font_color", Color(0.97, 0.93, 0.86))
 	dv.add_child(dlg_txt)
 
 func _mklabel(parent: Node, pos: Vector2, text: String) -> Label:
@@ -152,20 +200,22 @@ func _mklabel(parent: Node, pos: Vector2, text: String) -> Label:
 
 func _on_hp(hp: float, maxhp: float) -> void:
 	if hp_bar: hp_bar.max_value = maxhp; hp_bar.value = hp
+	if hp_lbl: hp_lbl.text = "%d / %d" % [int(ceil(hp)), int(maxhp)]
 func _on_plea(v: float, mx: float) -> void:
 	if plea_bar: plea_bar.max_value = mx; plea_bar.value = v
 func _on_curr() -> void:
-	if curr_lbl: curr_lbl.text = "Shards %d   Embers %d   Obols %d" % [Game.run_shards, Game.run_embers, Game.obols]
+	if curr_lbl: curr_lbl.text = "◆ %d Shards    ✦ %d Embers    ● %d Obols" % [Game.run_shards, Game.run_embers, Game.obols]
 func _on_boons() -> void:
 	if not boon_lbl: return
 	var parts := []
 	for slot in Data.SLOTS:
 		if Game.boons.has(slot):
 			var b = Game.boons[slot]
-			parts.append("%s:%s" % [slot.substr(0,3), b.id])
+			var bd: Dictionary = Data.boon_by_id(String(b.id))
+			parts.append("%s: %s" % [slot.capitalize(), bd.get("name", String(b.id).capitalize())])
 	for p in Game.passives:
-		parts.append(p.id)
-	boon_lbl.text = " ".join(parts)
+		parts.append(String(p.id).capitalize())
+	boon_lbl.text = "   ·   ".join(parts)
 
 func flash_plea() -> void:
 	if plea_bar: plea_bar.modulate = Color(1.4,1.2,0.6); create_tween().tween_property(plea_bar,"modulate",Color.WHITE,0.4)
@@ -179,7 +229,7 @@ func set_boss_hp(h: float, m: float) -> void:
 	boss_box.visible = h > 0.0
 	boss_bar.max_value = m; boss_bar.value = h
 func hub_banner(sh:int, em:int, cl:int, de:int) -> void:
-	if curr_lbl: curr_lbl.text = "Shards %d   Embers %d   Clears %d   Deaths %d" % [sh, em, cl, de]
+	if curr_lbl: curr_lbl.text = "◆ %d Shards    ✦ %d Embers    Clears %d    Deaths %d" % [sh, em, cl, de]
 
 # ---------------- dialogue ----------------
 func say(who: String, text: String) -> void:
@@ -195,9 +245,9 @@ func _open_modal(title: String, name_id: String) -> VBoxContainer:
 	_close_modal()
 	_modal_name = name_id
 	modal = PanelContainer.new()
-	modal.set_anchors_preset(Control.PRESET_CENTER)
-	modal.position = Vector2(560, 300)
-	modal.custom_minimum_size = Vector2(800, 0)
+	# centred on the 1920x1080 canvas (the old CENTER anchor + offset pushed it off-screen)
+	modal.position = Vector2(410, 250)
+	modal.custom_minimum_size = Vector2(1100, 0)
 	add_child(modal)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
@@ -217,7 +267,10 @@ func _close_modal() -> void:
 
 func _btn(parent: Node, text: String, cb: Callable) -> Button:
 	var b := Button.new(); b.text = text
-	b.add_theme_font_size_override("font_size", 20)
+	b.add_theme_font_size_override("font_size", 24)
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	b.custom_minimum_size = Vector2(1060, 64)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
@@ -241,10 +294,19 @@ func show_boons(choices: Array, god: String) -> void:
 	for i in choices.size():
 		var idx := i
 		var c = choices[i]
-		var txt := "[%s] %s — %s" % [c.rarity.capitalize(), c.boon.name, c.boon.desc]
+		var txt := "[%s] %s — %s" % [c.rarity.capitalize(), c.boon.name, _boon_desc(c.boon, c.rarity)]
 		_btn(v, txt, func():
 			var r = get_tree().get_first_node_in_group("run")
 			if r: r.choose_boon(idx))
+## Fill the boon's number into its description (v1 showed the raw "%d").
+func _boon_desc(b: Dictionary, rarity: String) -> String:
+	var d: String = String(b.get("desc", ""))
+	var v: float = float(b.get("val", 0)) * float(Data.RARITY.get(rarity, {"mult": 1.0}).mult)
+	var probe := d.replace("%%", "")
+	var n := probe.count("%d") + probe.count("%.1f")
+	if n != 1: return d.replace("%%", "%")
+	if probe.find("%d") >= 0: return d % int(round(v))
+	return d % v
 func hide_boons() -> void:
 	if _modal_name == "boons": _close_modal()
 
@@ -267,7 +329,8 @@ func show_fate(run) -> void:
 	var v := _open_modal("The Fate Gate", "fate")
 	var d := Label.new()
 	d.text = "Pay 20% HP. The next 3 rooms are cursed (enemies hit harder).\nIn return: a guaranteed Epic boon."
-	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(760, 0)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(1060, 0)
+	d.add_theme_font_size_override("font_size", 24)
 	v.add_child(d)
 	_btn(v, "Accept the bargain", func(): _close_modal(); run.decide_fate(true))
 	_btn(v, "Refuse", func(): _close_modal(); run.decide_fate(false))
