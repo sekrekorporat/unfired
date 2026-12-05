@@ -4,15 +4,15 @@ Three original looping instrumental cues for UNFIRED, produced **free** by reusi
 music pipeline. No sats spent, no paid tools. Generated 2026-12-05 by the music background job.
 
 ## Files (drop-in — the game's `Audio` autoload already loads these by cue name)
-| in-game cue | ogg (loaded) | mp3 (listen/dev-drop) | loop | feel |
-|---|---|---|---|---|
-| `hub`  | `hub.ogg`  | `hub.mp3`    | 58 s | calm, melancholic, warm clay/kiln — the Potter's Wheel between runs |
-| `run`  | `run.ogg`  | `combat.mp3` | 58 s | driving, percussive — a run room in the Kiln-Under |
-| `boss` | `boss.ogg` | `boss.mp3`   | 58 s | intense — the Kilnwarden fight |
+| in-game cue | file (loaded) | loop | feel |
+|---|---|---|---|
+| `hub`  | `hub.ogg`  | 58 s | calm, melancholic, warm clay/kiln — the Potter's Wheel between runs |
+| `run`  | `run.ogg`  | 58 s | driving, percussive — a run room in the Kiln-Under |
+| `boss` | `boss.ogg` | 58 s | intense — the Kilnwarden fight |
 
-> Note on names: the game loads cue **`run`** for run rooms (`run.gd` → `Audio.music("run")`), so the
-> combat track ships as **`run.ogg`**. Its mp3 is named `combat.mp3` only to be self-describing for the
-> dev drop / listening — nothing loads the mp3s.
+> The listening copies (`hub.mp3`, `combat.mp3`, `boss.mp3`) were removed from the repo on 5 Dec 2026
+> (round 3, side builder a): nothing loaded them and they added 4.2 MB. The game loads cue **`run`** for run
+> rooms (`run.gd` → `Audio.music("run")`), so the combat track ships as **`run.ogg`**.
 
 ## How it's wired (already done by the build, nothing to change)
 `scripts/audio.gd` (autoload `Audio`) loads `res://audio/music/<cue>.ogg` and sets `loop = true` on
@@ -27,7 +27,6 @@ step already does this; `run.ogg.import` / `hub.ogg.import` / `boss.ogg.import` 
 ## Encoding
 - OGG Vorbis `-q:a 4`, 44.1 kHz stereo, loudnorm **I=-16 LUFS** TP −1.5, limiter 0.84 (matches the
   PALE ATLAS convention). Levels within ~0.7 LU across cues.
-- MP3 192 kbps, same filter chain.
 - Each cue is a **seamless loop**: the best takes are crossfade-stitched, then a 1.0 s tail→head
   equal-power crossfade makes the file loop with no click.
 
@@ -50,14 +49,15 @@ step already does this; `run.ogg.import` / `hub.ogg.import` / `boss.ogg.import` 
     150 BPM"* (+ a 160 BPM taiko/timpani variant)
 - Full generation record: `/work/.tmp/unfired_music/` (jobs.json, takes/, selection.json, build_loops.py).
 
-## Licence / credits (add to the game's credits when it ships)
+## Licence / credits (in CREDITS.md since round 3)
 - Audio generated with **Stable Audio Open Small** (Stability AI). Stability AI Community License
   (free under US$1M revenue). Credit line: **"Music generated with Stable Audio Open Small — Powered
-  by Stability AI."** Licence/NOTICE: `/work/pale-atlas-assets-src/sao_small_onnx/{LICENSE,NOTICE}`.
+  by Stability AI."** Licence + NOTICE, verbatim: `audio/music/LICENSE-stable-audio-open.txt`.
+- If the game is ever sold, the licence asks for a free registration at stability.ai/community-license first.
 
 ## Regenerate / swap a cue
 Re-run `/work/.tmp/unfired_music/` : edit `jobs.json`, run `sao_gen.py --jobs`, then
-`build_loops.py` (pick-best + loop) and `encode.sh` (ogg+mp3 into this dir). To swap one cue, change
+`build_loops.py` (pick-best + loop) and `encode.sh` (ogg into this dir). To swap one cue, change
 its prompt/seeds and keep the others.
 
 ## Review rule (sean, 5 Dec 2026, msg 37444)

@@ -1,0 +1,18 @@
+Quaternius character models in this folder (art/chars/q/: base/, hair/, outfits/)
+==================================================================================
+Sources:
+- Universal Base Characters ...................... https://quaternius.itch.io/universal-base-characters
+- Modular Character Outfits - Fantasy ............ https://quaternius.itch.io/modular-character-outfits-fantasy
+(Author: Quaternius, https://quaternius.com. The rig they are skinned onto, art/chars/mannequin.glb, is the
+Universal Animation Library, https://quaternius.itch.io/universal-animation-library, also CC0.)
+
+Licence: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The person who associated a work with this deed has dedicated the work to the public domain by waiving all of
+his or her rights to the work worldwide under copyright law, including all related and neighboring rights, to
+the extent allowed by law. You can copy, modify, distribute and perform the work, even for commercial
+purposes, all without asking permission.
+
+Changes in UNFIRED: textures resized to 1024 px; materials re-tinted, toon-shaded and ink-outlined in code
+(scripts/rig.gd). No credit is required by CC0; it is given anyway in CREDITS.md.
