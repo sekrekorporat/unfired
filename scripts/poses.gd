@@ -125,9 +125,10 @@ const LIB := {
 			"prop": {"dir": Vector3(-0.1, 1.0, 0.05), "grip": -0.25}},
 	},
 	"hades": {
-		# weary, seated: the only seated portrait; elbow on the knee, head low
+		# weary, seated: the only seated portrait; elbow on the knee, forearm hanging forward over it, head low
+		# (round 3: the forearm used to rise to his face and read as a face-palm in the render)
 		"talk": {"clip": "Sitting_Idle", "t": 0.3, "lift": 0.42,
-			"aim": {"upperarm_r": Vector3(-0.2, -0.65, 0.72), "lowerarm_r": Vector3(0.35, 0.35, 0.85),
+			"aim": {"upperarm_r": Vector3(-0.2, -0.65, 0.72), "lowerarm_r": Vector3(0.3, -0.3, 0.9), "hand_r": Vector3(0.25, -0.65, 0.7),
 				"upperarm_l": Vector3(0.22, -0.8, 0.5), "lowerarm_l": Vector3(0.05, -0.35, 0.94)},
 			"turn": [["spine_02", X, 12.0], ["spine_03", X, 6.0], ["Head", X, 10.0], ["Head", Y, 14.0], ["Head", Z, 6.0]]},
 		# reach: at the surface he holds a hand out to his child

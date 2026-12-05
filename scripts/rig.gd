@@ -128,7 +128,7 @@ func _q_garment(path: String, parts: Array, tint: Color) -> void:
 				d.specular_mode = BaseMaterial3D.SPECULAR_TOON
 				d.rim_enabled = true; d.rim = 0.5; d.rim_tint = 0.5
 				d.albedo_color = tint
-				d.grow = true; d.grow_amount = 0.022   # the CC0 outfits fit a slimmer body than the hero base
+				d.grow = true; d.grow_amount = 0.03   # the CC0 outfits fit a slimmer body than the hero base (round 3: 0.022 let skin poke through Boreas' shirt)
 				d.next_pass = Clay.ink(0.03)
 				m.set_surface_override_material(si, d)
 		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
@@ -467,6 +467,8 @@ func _dress_npc(k: String) -> void:
 				attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
 				attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))
 			_q_garment(Q_MP, ["Body"], Color(0.30, 0.12, 0.12)); _q_garment(Q_MR, ["Pauldron"], Color(0.70, 0.22, 0.16))
+			for sd in ["l", "r"]:   # round 3: seated, his thighs came out of the robe bare; a dark cloth over each
+				attach("thigh_" + sd, _part(Clay._box(Vector3(0.2, 0.48, 0.2)), robe), Vector3(0, 0.22, 0))
 			for i in 5:   # dying ember crown
 				var a := -0.8 + i * 0.4
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.03, 0.2, 5), Color(1.0, 0.3, 0.12), 2.5), Vector3(sin(a) * 0.11, 0.2, -cos(a) * 0.03), Vector3(-10, 0, -a * 25))
