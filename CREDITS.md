@@ -31,3 +31,9 @@ plot, text, art or music are used.
 ## Lore / world
 - Greek gods are public domain; all personalities, names of invented entities
   (Ananke the Potter, the Kilnwarden), dialogue and designs are our own.
+
+## Fonts (v2.1)
+- Alegreya SC (Bold, Medium) and Alegreya Sans (Bold, Medium) by Huerta Tipográfica / Juan Pablo del Peral — SIL Open Font License 1.1 (art/fonts/OFL-AlegreyaSC.txt, OFL-AlegreyaSans.txt). From github.com/google/fonts.
+
+## Portraits (v2.1)
+- art/portraits/*.png are rendered from the game's own procedural clay rigs (tools/portraits.tscn). Placeholder, no third-party art.
