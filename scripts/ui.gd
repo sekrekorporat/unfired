@@ -854,6 +854,12 @@ func show_boons(choices: Array, god: String) -> void:
 			if r: r.choose_boon(idx))
 		col.add_child(card)
 		if first == null: first = card
+	# round 4: key hint row under the cards (round-3 eval: "no key hint row")
+	var hint := _lbl("Up / Down  choose     ·     Enter  take     ·     or click a card", FONT_BOLD, 27, Color(BONE, 0.9), 6)
+	hint.name = "KeyHint"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.custom_minimum_size = Vector2(1180, 0)
+	col.add_child(hint)
 	if first and is_inside_tree(): first.call_deferred("grab_focus")
 
 func _boon_card(c, gcol: Color) -> Button:
