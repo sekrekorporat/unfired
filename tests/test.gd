@@ -473,11 +473,15 @@ func _run() -> void:
 	var boon_keys_done := false
 	var hud_shot_done := false
 	var shop_shot_done := false
+	var doors_seen := 0; var doors_carded := 0
 	var guard := 0
 	while run.idx < run.stops.size() - 1 and guard < 200:
 		guard += 1
 		match run.awaiting:
 			"doors":
+				await _wait(2)
+				doors_seen += 1
+				if main.ui.dlg_box.visible: doors_carded += 1
 				var pick := _pick_boon_door(run)
 				if run.pending_doors[pick].get("type","") == "continue": run.take_continue()
 				else: run.choose_door(pick)
@@ -526,6 +530,7 @@ func _run() -> void:
 				else:
 					await _wait(4)
 
+	_ok(doors_seen > 0 and doors_carded == 0, "doors: no talk card (%d door screens, %d with a card)" % [doors_seen, doors_carded])
 	# ---- boss ----
 	_ok(run.idx == run.stops.size() - 1, "reached the final room (idx %d)" % run.idx)
 	await _wait(6)

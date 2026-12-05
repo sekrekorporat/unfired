@@ -618,6 +618,13 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	var t := get_tree().create_timer(dur)
 	t.timeout.connect(func(): if dlg_txt.text == text and not _modal_talk: hide_dialogue())
 
+## Calls cb once the current conversation line is closed (or at once if none is up), at most max_s seconds later.
+func when_line_done(cb: Callable, max_s := 3.0) -> void:
+	if not (dlg_box and dlg_box.visible) or max_s <= 0.0 or not is_inside_tree():
+		if cb.is_valid(): cb.call()
+		return
+	get_tree().create_timer(0.1).timeout.connect(func(): when_line_done(cb, max_s - 0.1))
+
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
 	if boss_box: boss_box.position.x = 510.0
@@ -652,6 +659,8 @@ func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContain
 	# (reference layout): light dim, portrait + spoken line stay readable.
 	var talking := dlg_box != null and dlg_box.visible and name_id in ["fate", "surface", "shop"]
 	_modal_talk = talking
+	# round 4 (QA 3 late S2): a door choice never sits on a stale talk card
+	if not talking and name_id == "doors": hide_dialogue()
 	if name_id in ["ending", "runover"]:
 		hide_dialogue()
 	# round 3 P2c: no damage numbers left floating behind a menu
