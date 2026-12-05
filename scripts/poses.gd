@@ -84,7 +84,7 @@ const LIB := {
 			"turn": [["spine_02", Y, 10.0], ["Head", Z, -12.0], ["Head", Y, 10.0], ["Head", X, 4.0]],
 			"prop": {"dir": Vector3(-0.2, -0.6, 0.8), "grip": -0.12}},
 		# upgrade: both hands open at the chest as if something blooms between them
-		"upgrade": {"clip": "Idle", "t": 0.4,
+		"upgrade": {"clip": "Idle", "t": 0.5,
 			"aim": {"upperarm_r": Vector3(-0.4, -0.55, 0.7), "lowerarm_r": Vector3(-0.35, 0.6, 0.7),
 				"upperarm_l": Vector3(0.4, -0.55, 0.7), "lowerarm_l": Vector3(0.35, 0.6, 0.7)},
 			"turn": [["spine_03", X, -6.0], ["Head", X, -6.0], ["Head", Z, 8.0], ["Head", Y, 6.0]],
@@ -92,7 +92,7 @@ const LIB := {
 	},
 	"nyx": {
 		# still, distant: arms down, hands open and turned out, feet together, head level
-		"talk": {"clip": "Idle", "t": 0.8,
+		"talk": {"clip": "Idle", "t": 0.9,
 			"aim": {"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.32, -0.94, 0.12), "hand_r": Vector3(-0.5, -0.82, 0.25),
 				"upperarm_l": Vector3(0.2, -0.98, 0.05), "lowerarm_l": Vector3(0.32, -0.94, 0.12), "hand_l": Vector3(0.5, -0.82, 0.25),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
@@ -113,13 +113,13 @@ const LIB := {
 	},
 	"charon": {
 		# hunched, silent: bent forward over the oar, both hands on it
-		"talk": {"clip": "Idle", "t": 1.6,
+		"talk": {"clip": "Idle", "t": 1.8,
 			"aim": {"upperarm_r": Vector3(-0.15, -0.55, 0.82), "lowerarm_r": Vector3(0.2, 0.25, 0.95), "hand_r": Vector3(0.2, 0.35, 0.9),
 				"upperarm_l": Vector3(0.15, -0.72, 0.68), "lowerarm_l": Vector3(-0.42, -0.05, 0.9), "hand_l": Vector3(-0.4, 0.2, 0.9)},
 			"turn": [["spine_01", X, 10.0], ["spine_02", X, 10.0], ["spine_03", X, 8.0], ["neck_01", X, -12.0], ["Head", Y, 10.0]],
 			"prop": {"dir": Vector3(0.05, 1.0, 0.08), "grip": -0.15}},
 		# trade: the free hand held out, palm up, for obols
-		"trade": {"clip": "Idle", "t": 0.6,
+		"trade": {"clip": "Idle", "t": 0.7,
 			"aim": {"upperarm_r": Vector3(-0.25, -0.75, 0.6), "lowerarm_r": Vector3(0.1, 0.35, 0.93),
 				"upperarm_l": Vector3(0.38, -0.35, 0.85), "lowerarm_l": Vector3(0.35, 0.05, 0.94), "hand_l": Vector3(0.45, 0.0, 0.9)},
 			"turn": [["spine_01", X, 8.0], ["spine_02", X, 8.0], ["neck_01", X, -10.0], ["Head", Y, 16.0]],
