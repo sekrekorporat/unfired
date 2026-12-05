@@ -32,8 +32,17 @@ func enter(the_ui) -> void:
 	if ui:
 		ui.set_room_label("The Potter's Workshop")
 		ui.hub_banner(Save.data.shards, Save.data.embers, Save.data.clears, Save.data.deaths)
+		_reset_hud()
 	# Ananke greets by run count / how the last run ended
 	_say("Ananke", _greet_cond())
+
+## Round 4 (A3.6, QA 3 bug 7): back in the workshop the HUD forgets the last run: HP label full, boon column empty.
+## (ui.gd keeps its own state; the next run's Game.new_run() refills it.)
+func _reset_hud() -> void:
+	if ui.has_method("_on_hp"): ui._on_hp(Game.max_hp, Game.max_hp)
+	var bc = ui.get("boon_col")
+	if bc != null and is_instance_valid(bc):
+		for c in bc.get_children(): c.queue_free()
 
 ## Round 3: first visit, run milestones and the last death speak first; otherwise a workshop greeting.
 func _greet_cond() -> String:

@@ -43,9 +43,13 @@ func _ready() -> void:
 	ui = preload("res://scripts/ui.gd").new()
 	add_child(ui)
 	if _is_headless_test():
-		return   # the test harness drives the flow itself
-	ui.show_title(self)
-	screen = "title"
+		return   # the test harness drives the flow itself (it calls boot() itself)
+	boot()
+
+## Round 4 (A3.1, QA 3 bug 1): a real boot goes through show_title(), so the workshop (floor, Ananke, braziers)
+## stands behind the title menu. Before, _ready called ui.show_title() directly and the title sat on an empty void.
+func boot() -> void:
+	show_title()
 
 func _is_headless_test() -> bool:
 	return "--test" in OS.get_cmdline_user_args() or "--test" in OS.get_cmdline_args()

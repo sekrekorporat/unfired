@@ -31,6 +31,12 @@ var state := "idle"         # idle / wind / strike / cd
 var timer := 0.0
 var cd := 0.0
 var player: Node = null
+var _dn_burst := []          # round 4 (A1.3): this enemy's recent damage numbers; hits within 0.25 s stack upward
+var _hit_heavy := false
+# round 4 (A1.4): hit spark width in metres, >= 1.5x the kind's widest on-screen box (69.7 px per metre;
+# widest boxes in round 3's run: lunger 74 px, lobber 114 px)
+const SPARK_W := {"lunger": 1.8, "lobber": 2.6, "brute": 2.6, "exploder": 1.6, "elite": 3.0}
+const SPARK_Y := {"lunger": 0.9, "lobber": 1.0, "brute": 1.25, "exploder": 0.7, "elite": 1.4}
 
 func configure(k: String) -> void:
 	kind = k
@@ -287,7 +293,12 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 	var shatter := false
 	if frozen and (heavy or crit):
 		shatter = true
+	_hit_heavy = heavy
 	_apply_dmg_raw(amount, crit)
+	_hit_heavy = false
+	if is_inside_tree():
+		FX.hit_spark(get_parent(), global_position + Vector3(0, float(SPARK_Y.get(kind, 0.9)), 0),
+			float(SPARK_W.get(kind, 1.8)) * (1.2 if heavy or crit else 1.0), heavy or crit)
 	# knockback
 	if not frozen:
 		global_position += dir * (0.5 if heavy else 0.25)
@@ -305,7 +316,7 @@ func _apply_dmg_raw(amount: float, crit: bool) -> void:
 	if shown >= 1.0:
 		var dn = preload("res://scripts/damage_number.gd").new()
 		get_parent().add_child(dn)
-		dn.show_num(shown, global_position + Vector3(0,1.6,0), crit)
+		dn.show_num(shown, global_position + Vector3(0,1.6,0), crit, _hit_heavy, _dn_burst)
 	if hp <= 0.0 and alive:
 		_die(null)
 

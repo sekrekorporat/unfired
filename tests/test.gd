@@ -329,6 +329,29 @@ func _pause_tests() -> void:
 		main.show_hub(); await _wait(6)
 	main.ui.hide_dialogue(); await _wait(2)
 
+func _e_near_wheel_test() -> void:
+	var h = main.hub.player if main.hub != null else null
+	if h == null or not is_instance_valid(h):
+		_ok(false, "(d3) E next to the wheel: no hub player"); return
+	main.ui.hide_dialogue(); await _wait(2)
+	var back: Vector3 = h.global_position
+	h.global_position = main.hub.wheel_pos + Vector3(0.8, 0, 0.8)
+	await _wait(6)
+	main.ui.say("Ananke", "Mind the wheel, little pot."); await _wait(4)
+	await _tap(KEY_E)
+	await _wait(4)
+	var m1 := String(main.ui._modal_name)
+	var closed: bool = not main.ui.dlg_box.visible
+	await _tap(KEY_E)   # a second E with no line open must still reach the wheel (the guard is not a blanket block)
+	await _wait(4)
+	var m2 := String(main.ui._modal_name)
+	_ok(closed and m1 != "wheel" and m2 == "wheel", "(d3) E on the last line next to the wheel closes the line only (modal after 1st E '%s', after a 2nd E '%s')" % [m1, m2])
+	if main.ui._modal_name != "": main.ui._close_modal()
+	await _wait(3)
+	h.global_position = back
+	main.ui.set_prompt("")
+	await _wait(3)
+
 func _title_by_keys() -> bool:
 	# (b) title menu with real keys: Down, Down, Up, Up walks the menu, Enter on "Enter the Workshop" reaches the hub
 	await _wait(3)
@@ -379,9 +402,13 @@ func _kill_all(heavy := true) -> void:
 
 func _run() -> void:
 	print("=== UNFIRED headless playthrough ===")
-	# ---- title (workshop backdrop) ----
-	main.show_title()
+	# ---- title (workshop backdrop), through the same boot() a real start calls (round 4 A3.1) ----
+	main.boot()
 	await _wait(8)
+	var bd_hub := 0
+	for c in main.world.get_children():
+		if c.get_script() == preload("res://scripts/hub.gd") and c.get("_nodes") != null: bd_hub += c._nodes.size()
+	_ok(main.screen == "title" and main.ui._modal_name == "title" and bd_hub >= 10, "real boot: hub floor behind the title (screen=%s modal=%s, %d workshop nodes)" % [main.screen, main.ui._modal_name, bd_hub])
 	await _shot("00_title")
 	# ---- hub, reached from the title with real keys (b) ----
 	if not await _title_by_keys():
@@ -437,6 +464,8 @@ func _run() -> void:
 	# ---- audio buses, voices, cross-fade ----
 	await _audio_tests()
 
+	# ---- round 4 (A3.2): the E that closes a line next to the wheel does not also open the wheel ----
+	await _e_near_wheel_test()
 	# ---- open the meta menus once (wheel/ledger) to exercise them ----
 	main.ui.show_wheel(main.hub); await _wait(2); _ok(true, "wheel screen opens")
 	main.ui._close_modal()
@@ -450,6 +479,7 @@ func _run() -> void:
 	_ok(run.player != null, "run has a player")
 	_ok(_enemies() > 0, "first combat room spawned enemies (%d)" % _enemies())
 	await _shot("02_combat")
+	await _number_stack_test(run)
 	await _fight_shot(run)
 
 	# ---- room 1: scripted player input + clip ----
@@ -521,6 +551,12 @@ func _run() -> void:
 	main.show_hub()
 	await _wait(6)
 	_ok(main.screen == "hub", "returned to hub after victory")
+	# round 4 (A3.6, QA 3 bug 7): the hub HUD forgets the run (HP label full, boon column empty)
+	await _wait(2)
+	var bc_n: int = main.ui.boon_col.get_children().filter(func(c): return not c.is_queued_for_deletion()).size() if main.ui.get("boon_col") != null else -1
+	var hp_txt := String(main.ui.hp_lbl.text) if main.ui.get("hp_lbl") != null else "?"
+	var full := "%d / %d" % [int(ceil(Game.max_hp)), int(Game.max_hp)]
+	_ok(hp_txt == full and bc_n == 0, "hub HUD reset after a run: HP label '%s' (want '%s'), %d boon icons (want 0)" % [hp_txt, full, bc_n])
 
 	# ---- now test a DEATH → hub ----
 	main.hub.begin_descent()
@@ -571,45 +607,182 @@ func _hp_map() -> Dictionary:
 	return m
 
 func _fight_shot(run) -> void:
-	# 02b_fight: mid-fight, >= 1 telegraph active and >= 1 enemy hit in the last 0.3 s; gives up after 20 s.
-	# The hero is kept alive and the enemies are made tougher for this phase only, so the fight lasts.
+	# round 4 (spec A1): a scripted beat instead of waiting for luck. Enemy hp AND maxhp x20, so the bars show
+	# part-empty after the first hit (ui._draw_enemy_bars skips full ones). The hero hits lunger A twice, steps 3 m
+	# away and holds (throwing a shard now and then, so a number is alive without standing in the pack); every
+	# enemy's attack cool-down is cleared so the next one in range winds up. The shot is the first frame where an
+	# enemy is in "wind" AND a damage number is alive AND >= 1 enemy has hp < maxhp (600-frame limit). Then 02c_hit:
+	# 3 frames after a landed melee hit (flash + number + spark).
 	var p = run.player
 	if p == null: return
 	p.test_mode = true
 	var saved := {}
 	for e in get_tree().get_nodes_in_group("enemy"):
-		if is_instance_valid(e) and e.get("hp") != null:
-			saved[e.get_instance_id()] = float(e.hp); e.hp = float(e.hp) * 20.0
+		if is_instance_valid(e) and e.get("hp") != null and e.get("maxhp") != null:
+			saved[e.get_instance_id()] = [float(e.hp), float(e.maxhp)]
+			e.maxhp = float(e.maxhp) * 20.0; e.hp = float(e.hp) * 20.0
+	var a = _nearest_enemy(p.global_position, "lunger")
+	if a == null: a = _nearest_enemy(p.global_position, "")
+	# (1) walk to lunger A and land 2 swings
+	var hits := 0
 	var last := _hp_map()
-	var hit_f := -1000
-	var done := false
-	for f in 1200:
+	for f in 300:
+		if not is_instance_valid(p) or a == null or not is_instance_valid(a) or hits >= 2: break
+		p.invuln = 1.0
+		var to: Vector3 = a.global_position - p.global_position; to.y = 0
+		p.move_dir = to.normalized(); p.face = p.move_dir
+		if to.length() > 1.6:
+			p.velocity = p.move_dir * 6.0; p.move_and_slide()
+		elif f % 14 == 0:
+			p.press("attack")
+		await get_tree().process_frame
+		var now := _hp_map()
+		if a != null and is_instance_valid(a) and last.has(a.get_instance_id()) and now.get(a.get_instance_id(), 0.0) < last[a.get_instance_id()] - 0.01: hits += 1
+		last = now
+	# (2) step 3 m straight away from A, then hold
+	var away := Vector3(0, 0, 1)
+	if a != null and is_instance_valid(a):
+		away = p.global_position - a.global_position; away.y = 0
+		away = away.normalized() if away.length() > 0.05 else Vector3(0, 0, 1)
+	var p0: Vector3 = p.global_position
+	for f in 60:
 		if not is_instance_valid(p): break
+		p.invuln = 1.0
+		var d: Vector3 = p.global_position - p0; d.y = 0
+		if d.length() >= 3.0: break
+		p.move_dir = away; p.velocity = away * 6.0; p.move_and_slide()
+		await get_tree().process_frame
+	if is_instance_valid(p): p.move_dir = Vector3.ZERO; p.velocity = Vector3.ZERO
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.get("cd") != null: e.cd = 0.0
+	var done := false
+	var n_num := 0; var n_bar := 0; var n_tel := 0
+	for f in 600:
+		if not is_instance_valid(p): break
+		p.invuln = 1.0
+		n_num = _alive_numbers()
+		if n_num == 0 and f % 20 == 0:
+			var tgt := _nearest_enemy_pos(p.global_position)
+			if tgt != Vector3.INF:
+				var to2: Vector3 = tgt - p.global_position; to2.y = 0
+				if to2.length() > 0.1: p.face = to2.normalized(); p.move_dir = Vector3.ZERO
+				if int(p.get("shards_held")) <= 0: p.shards_held = 3
+				p.press("cast")
+		await get_tree().process_frame
+		n_num = _alive_numbers(); n_bar = 0; n_tel = 0
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if not is_instance_valid(e) or e.is_in_group("boss"): continue
+			if String(e.get("state")) == "wind": n_tel += 1
+			if bool(e.get("alive")) and float(e.hp) < float(e.maxhp) and float(e.hp) > 0.0: n_bar += 1
+		if n_tel >= 1 and n_num >= 1 and n_bar >= 1:
+			await _shot("02b_fight"); done = true; break
+	var ov := _hero_overlap()
+	_ok(done and ov <= 0.30, "02b_fight: %d numbers, %d bars, %d telegraphs, hero vs nearest enemy box overlap %d %% (<= 30), %d swings landed on lunger A" % [n_num, n_bar, n_tel, int(round(ov * 100.0)), hits])
+	if not done: await _shot("02b_fight")
+	await _hit_shot(run)
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and saved.has(e.get_instance_id()):
+			var sv: Array = saved[e.get_instance_id()]
+			e.maxhp = sv[1]; e.hp = min(float(e.hp), float(sv[0]))
+	if is_instance_valid(p): p.invuln = 0.0
+
+func _hit_shot(run) -> void:
+	# 02c_hit: walk in, swing, and take the frame 3 frames after the swing lands
+	var p = run.player
+	var last := _hp_map()
+	var hit_f := -1
+	for f in 240:
+		if not is_instance_valid(p): return
 		p.invuln = 1.0
 		var tgt := _nearest_enemy_pos(p.global_position)
 		if tgt == Vector3.INF: break
 		var to: Vector3 = tgt - p.global_position; to.y = 0
-		if to.length() > 1.8:
-			p.move_dir = to.normalized(); p.velocity = p.move_dir * 6.0; p.move_and_slide()
-		else:
-			p.move_dir = to.normalized()
-			if f % 12 == 0: p.press("attack")
+		p.move_dir = to.normalized(); p.face = p.move_dir
+		if to.length() > 1.6: p.velocity = p.move_dir * 6.0; p.move_and_slide()
+		elif f % 14 == 0: p.press("attack")
 		await get_tree().process_frame
 		var now := _hp_map()
 		for k in now:
 			if last.has(k) and now[k] < last[k] - 0.01: hit_f = f
 		last = now
-		var tele := false
-		for e in get_tree().get_nodes_in_group("enemy"):
-			if is_instance_valid(e) and String(e.get("state")) == "wind": tele = true
-		if tele and f - hit_f <= 18:
-			await _shot("02b_fight"); done = true; break
-	if not done:
-		print("NOTE 02b_fight timed out"); await _shot("02b_fight")
+		if hit_f >= 0: break
+	if hit_f < 0:
+		_ok(false, "02c_hit: no hit landed in 4 s"); return
+	await _wait(1)   # + the 2 frames _shot waits = 3 frames after the hit
+	var sparks := get_tree().get_nodes_in_group("hit_spark")
+	var nums := _alive_numbers()
+	var sp_px := 0.0
+	var vs := get_viewport().get_visible_rect().size
+	var cam := get_viewport().get_camera_3d()
+	if cam != null and not sparks.is_empty():
+		sp_px = float(sparks[0].get_meta("width_m", 0.0)) * 1080.0 / cam.size   # billboard: 1080 px per cam.size metres
+	var ew := _nearest_box_w()
+	await _shot("02c_hit")
+	_ok(sparks.size() >= 1 and nums >= 1 and sp_px >= 1.5 * ew, "02c_hit: %d spark(s) %d px wide vs nearest enemy box %d px (>= 1.5x), %d number(s)" % [sparks.size(), int(sp_px), int(ew), nums])
+
+func _alive_numbers() -> int:
+	var n := 0
+	for d in get_tree().get_nodes_in_group("damage_number"):
+		if is_instance_valid(d) and not d.is_queued_for_deletion(): n += 1
+	return n
+
+func _nearest_enemy(from: Vector3, kind: String):
+	var best = null
+	var bd := 1e9
 	for e in get_tree().get_nodes_in_group("enemy"):
-		if is_instance_valid(e) and saved.has(e.get_instance_id()):
-			e.hp = min(float(e.hp), float(saved[e.get_instance_id()]))
-	if is_instance_valid(p): p.invuln = 0.0
+		if not is_instance_valid(e) or e.is_in_group("boss"): continue
+		if kind != "" and String(e.get("kind")) != kind: continue
+		var d: float = from.distance_to(e.global_position)
+		if d < bd: bd = d; best = e
+	return best
+
+## overlap of the hero's joint box with the nearest enemy's, as a share of the smaller box (0..1)
+func _hero_overlap() -> float:
+	var cam := get_viewport().get_camera_3d()
+	var h = _hero()
+	if cam == null or h == null or not is_instance_valid(h): return 1.0
+	var e = _nearest_enemy(h.global_position, "")
+	if e == null: return 0.0
+	var a := _joint_rect(cam, h); var b := _joint_rect(cam, e)
+	if a.size.x <= 0.0 or b.size.x <= 0.0: return 0.0
+	var i := a.intersection(b)
+	if i.size.x <= 0.0 or i.size.y <= 0.0: return 0.0
+	return (i.size.x * i.size.y) / max(1.0, min(a.get_area(), b.get_area()))
+
+func _nearest_box_w() -> float:
+	var cam := get_viewport().get_camera_3d()
+	var h = _hero()
+	if cam == null or h == null or not is_instance_valid(h): return 0.0
+	var e = _nearest_enemy(h.global_position, "")
+	if e == null: return 0.0
+	var r := _joint_rect(cam, e)
+	return r.size.x * 1920.0 / max(1.0, get_viewport().get_visible_rect().size.x)
+
+## round 4 (A1.3): three hits on one enemy inside 0.25 s give three numbers stacked >= 30 px apart (1080p)
+func _number_stack_test(run) -> void:
+	var e = _nearest_enemy(run.player.global_position, "")
+	var cam := get_viewport().get_camera_3d()
+	if e == null or cam == null:
+		_ok(false, "damage numbers stack: no enemy / camera"); return
+	var mx0 := float(e.maxhp); var hp0 := float(e.hp)
+	e.maxhp = 9999.0; e.hp = 9999.0
+	for d in get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+	await _wait(1)
+	e.take_hit(10.0, Vector3.ZERO, false, false, null); await _wait(4)
+	e.take_hit(10.0, Vector3.ZERO, false, false, null); await _wait(4)
+	e.take_hit(16.0, Vector3.ZERO, true, false, null); await _wait(2)
+	var ys := []
+	var sizes := []
+	for d in e._dn_burst:
+		if d is Node3D and is_instance_valid(d):
+			ys.append(cam.unproject_position(d.global_position).y * 1080.0 / max(1.0, get_viewport().get_visible_rect().size.y))
+			sizes.append(int(round(float(d.label.font_size) * d.label.pixel_size * 1080.0 / cam.size * 0.69)))
+	var gaps := []
+	for i in range(1, ys.size()): gaps.append(int(round(ys[i] - ys[i - 1])))   # older numbers sit higher (smaller y)
+	var ok: bool = ys.size() == 3 and gaps.size() == 2 and gaps.min() >= 30 and sizes[0] >= 28 and sizes[2] >= 36
+	_ok(ok, "damage numbers stack: %d numbers on one enemy within 0.25 s, gaps %s px (>= 30), glyph heights %s px (normal >= 28, heavy >= 36)" % [ys.size(), gaps, sizes])
+	e.maxhp = mx0; e.hp = hp0
+	await _wait(50)
 
 func _boss_fight_shot(run, boss) -> void:
 	# 05b_bossfight: intro line closed, boss bar shown, boss fully in frame, taken as the boss starts a telegraph

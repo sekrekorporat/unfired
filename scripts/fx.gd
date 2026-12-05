@@ -151,3 +151,55 @@ void fragment() {
 	m.shader = sh
 	m.set_shader_parameter("col", c)
 	return m
+
+## Round 4 (spec A1.4): hit spark: a 4-point star with diagonal glints, drawn over everything, billboarded.
+## `width` is the spark's width in metres (enemy.gd passes 1.5-1.9x the enemy's on-screen box width: 69.7 px per
+## metre). Holds full size for 0.08 s, fades by 0.13 s, gone at 0.14 s (real time: hitstop does not stretch it).
+static var _spark_shader: Shader
+static func hit_spark(parent: Node, pos: Vector3, width: float, heavy := false) -> void:
+	if parent == null or not parent.is_inside_tree(): return
+	if _spark_shader == null:
+		_spark_shader = Shader.new()
+		_spark_shader.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, fog_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.92, 0.70, 1.0);
+uniform float fade = 1.0;
+uniform float rot = 0.0;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+}
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float c = cos(rot); float s = sin(rot);
+	p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);
+	float r = length(p);
+	float core = smoothstep(0.30, 0.0, r);
+	float rays = max(smoothstep(0.075, 0.0, abs(p.x)) * smoothstep(1.0, 0.15, abs(p.y)),
+	                 smoothstep(0.075, 0.0, abs(p.y)) * smoothstep(1.0, 0.15, abs(p.x)));
+	float diag = max(smoothstep(0.05, 0.0, abs(p.x - p.y)), smoothstep(0.05, 0.0, abs(p.x + p.y))) * smoothstep(0.62, 0.1, r);
+	float a = clamp(core + rays + diag * 0.7, 0.0, 1.0) * fade;
+	ALBEDO = mix(col.rgb, vec3(1.0), core) * a * 1.6;
+	ALPHA = a;
+}
+"""
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new(); q.size = Vector2(width, width)
+	mi.mesh = q
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := ShaderMaterial.new(); m.shader = _spark_shader
+	m.set_shader_parameter("col", Color(1.0, 0.80, 0.45) if heavy else Color(1.0, 0.93, 0.72))
+	m.set_shader_parameter("rot", randf_range(-0.35, 0.35))
+	m.render_priority = 8
+	mi.material_override = m
+	mi.add_to_group("hit_spark")
+	mi.set_meta("width_m", width)
+	parent.add_child(mi)
+	mi.global_position = pos
+	var tw := mi.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 1.0, 0.08)
+	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 0.0, 0.05)
+	tw.tween_callback(mi.queue_free).set_delay(0.01)

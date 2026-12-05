@@ -18,6 +18,7 @@ var phase := 1
 var said_half := false
 var _tele: MeshInstance3D
 var killed_by_scorch := false
+var _dn_burst := []          # round 4 (A1.3): numbers stack upward like the enemies'
 
 func _ready() -> void:
 	add_to_group("enemy")
@@ -116,7 +117,7 @@ func _resolve() -> void:
 func apply_status(_g: String, _s: int) -> void:
 	pass  # boss ignores statuses in v1 (takes raw damage + scorch handled on death)
 
-func take_hit(amount: float, dir: Vector3, _heavy: bool, crit: bool, _src: Node) -> void:
+func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, _src: Node) -> void:
 	if not alive: return
 	var shown := minf(amount, maxf(hp, 0.0))   # no overkill numbers
 	hp -= amount
@@ -124,8 +125,10 @@ func take_hit(amount: float, dir: Vector3, _heavy: bool, crit: bool, _src: Node)
 		killed_by_scorch = true  # player had a scorch source equipped at kill-time
 	var dn = preload("res://scripts/damage_number.gd").new()
 	get_parent().add_child(dn)
-	dn.show_num(shown, global_position + Vector3(0,3.4,0), crit)
+	dn.show_num(shown, global_position + Vector3(0,3.4,0), crit, heavy, _dn_burst)
 	_flash(Color(1,1,1))
+	# round 4 (A1.4): hit spark 3.8 m wide (265 px; the boss's widest box was 168 px)
+	if is_inside_tree(): FX.hit_spark(get_parent(), global_position + Vector3(0, 2.0, 0), 3.8 * (1.2 if heavy or crit else 1.0), heavy or crit)
 	emit_signal("boss_hp", hp, maxhp)
 	if hp <= 0.0:
 		_die()

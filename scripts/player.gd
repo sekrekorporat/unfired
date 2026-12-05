@@ -198,7 +198,9 @@ func _attack() -> void:
 	var heavy := combo_step == 3
 	_swing_fx(1.7)
 	_anim(["attack","attack2","attack3"][combo_step - 1], 2.0)
-	Audio.play("hit", 1.0 + combo_step*0.05)
+	# round 4 (A3.3): the heavy third swing gets its own sound (audio/sfx/heavy.ogg was loaded but never played)
+	if heavy: Audio.play("heavy")
+	else: Audio.play("hit", 1.0 + combo_step*0.05)
 	_hit_arc(global_position, face, 1.9, deg_to_rad(120), base, heavy, "attack")
 
 func _dash_strike() -> void:
