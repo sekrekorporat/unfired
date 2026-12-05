@@ -30,10 +30,11 @@ func apply_biome(b: Dictionary) -> void:
 	if _env == null: return
 	_env.background_color = b.fog * 0.15
 	_env.ambient_light_color = b.amb
-	_env.ambient_light_energy = 0.5
+	_env.ambient_light_energy = float(b.get("amb_e", 0.5))
 	_env.fog_light_color = b.fog
-	_env.fog_density = 0.005
+	_env.fog_density = float(b.get("fog_d", 0.005))
 	_sun.light_color = b.sun
+	_sun.light_energy = float(b.get("sun_e", 0.95))
 
 func _ready() -> void:
 	add_to_group("main")
@@ -43,9 +44,13 @@ func _ready() -> void:
 	ui = preload("res://scripts/ui.gd").new()
 	add_child(ui)
 	if _is_headless_test():
-		return   # the test harness drives the flow itself
-	ui.show_title(self)
-	screen = "title"
+		return   # the test harness drives the flow itself (it calls boot() itself)
+	boot()
+
+## Round 4 (A3.1, QA 3 bug 1): a real boot goes through show_title(), so the workshop (floor, Ananke, braziers)
+## stands behind the title menu. Before, _ready called ui.show_title() directly and the title sat on an empty void.
+func boot() -> void:
+	show_title()
 
 func _is_headless_test() -> bool:
 	return "--test" in OS.get_cmdline_user_args() or "--test" in OS.get_cmdline_args()
@@ -155,6 +160,7 @@ func show_title() -> void:
 	world.add_child(anchor)
 	focus = anchor
 	cam.global_position = anchor.position + cam_offset()
+	Audio.music("hub")   # SOUND 3 item 3: the title is no longer silent
 	ui.show_title(self)
 
 func show_hub() -> void:

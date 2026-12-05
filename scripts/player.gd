@@ -35,6 +35,7 @@ var model: Node3D
 var _swing: MeshInstance3D
 
 func _ready() -> void:
+	add_child(FX.blob_shadow(0.95))   # round 4 (A2.4): ground shadow, about 1.2x the hero's width
 	add_to_group("player")
 	dash_charges = Game.dash_charges
 	model = Clay.figure("player")
@@ -198,8 +199,12 @@ func _attack() -> void:
 	var heavy := combo_step == 3
 	_swing_fx(1.7)
 	_anim(["attack","attack2","attack3"][combo_step - 1], 2.0)
-	Audio.play("hit", 1.0 + combo_step*0.05)
-	_hit_arc(global_position, face, 1.9, deg_to_rad(120), base, heavy, "attack")
+	# round 4 (A3.3, SOUND 3 item 1): hit / heavy only when the swing connects, else an airy whiff (-6 dB);
+	# the heavy third swing uses its own sound (audio/sfx/heavy.ogg was loaded but never played before)
+	var connected := _hit_arc(global_position, face, 1.9, deg_to_rad(120), base, heavy, "attack")
+	if not connected: Audio.play("whiff", 1.0 + combo_step*0.05, -6.0)
+	elif heavy: Audio.play("heavy")
+	else: Audio.play("hit", 1.0 + combo_step*0.05)
 
 func _dash_strike() -> void:
 	dash_did_strike = true
@@ -207,7 +212,8 @@ func _dash_strike() -> void:
 	var base := Game.damage(18.0)
 	_swing_fx(2.0)
 	_anim("attack3", 2.2)
-	_hit_arc(global_position, face, 2.1, deg_to_rad(130), base, true, "attack")
+	if _hit_arc(global_position, face, 2.1, deg_to_rad(130), base, true, "attack"): Audio.play("heavy")
+	else: Audio.play("whiff", 1.1, -6.0)
 
 func _special() -> void:
 	special_cd = 0.9
@@ -250,7 +256,7 @@ func _plea() -> void:
 	get_tree().call_group("hud", "flash_plea")
 
 # ---------- hit resolution ----------
-func _hit_arc(origin: Vector3, dir: Vector3, reach: float, arc: float, dmg: float, heavy: bool, kind: String) -> void:
+func _hit_arc(origin: Vector3, dir: Vector3, reach: float, arc: float, dmg: float, heavy: bool, kind: String) -> bool:
 	var hit_any := false
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not is_instance_valid(e): continue
@@ -270,6 +276,7 @@ func _hit_arc(origin: Vector3, dir: Vector3, reach: float, arc: float, dmg: floa
 	if hit_any:
 		Game.add_plea(6.0)
 		Juice.hitstop(140.0 if heavy else 50.0)
+	return hit_any
 
 func _apply_on_hit(e, kind: String) -> void:
 	# god statuses from the equipped boon in the matching slot

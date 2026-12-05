@@ -32,8 +32,17 @@ func enter(the_ui) -> void:
 	if ui:
 		ui.set_room_label("The Potter's Workshop")
 		ui.hub_banner(Save.data.shards, Save.data.embers, Save.data.clears, Save.data.deaths)
+		_reset_hud()
 	# Ananke greets by run count / how the last run ended
 	_say("Ananke", _greet_cond())
+
+## Round 4 (A3.6, QA 3 bug 7): back in the workshop the HUD forgets the last run: HP label full, boon column empty.
+## (ui.gd keeps its own state; the next run's Game.new_run() refills it.)
+func _reset_hud() -> void:
+	if ui.has_method("_on_hp"): ui._on_hp(Game.max_hp, Game.max_hp)
+	var bc = ui.get("boon_col")
+	if bc != null and is_instance_valid(bc):
+		for c in bc.get_children(): c.queue_free()
 
 ## Round 3: first visit, run milestones and the last death speak first; otherwise a workshop greeting.
 func _greet_cond() -> String:
@@ -50,9 +59,9 @@ func _build() -> void:
 	_nodes.clear()
 	for n in Env.build(self, "hub", "hub", ROOM, 1):
 		_nodes.append(n)
-	var B: Dictionary = Env.BIOMES["hub"]
+	var B: Dictionary = Env.pal("hub")
 	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(1.0, 0.72, 0.45); lamp.light_energy = 1.4; lamp.omni_range = 18
+	lamp.light_color = Color(1.0, 0.72, 0.45); lamp.light_energy = 1.4; lamp.omni_range = float(B.get("lamp_r", 11.0))   # round 4 (A2.1): warm pool around Ananke only (was 18 m: the whole floor)
 	lamp.position = Vector3(0, 6, 1); world_add(lamp)
 	# Ananke, the Potter, at her wheel
 	ananke = Clay.figure("ananke")
