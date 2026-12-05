@@ -143,7 +143,7 @@ void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float pulse = 0.5 + 0.5 * sin(TIME * 14.0);
 	float stripe = step(0.5, fract((wp.x + wp.z) * 1.6 - TIME * 2.5));
-	ALBEDO = col.rgb * (0.30 + 0.40 * stripe) * (0.8 + 0.5 * pulse);
+	ALBEDO = col.rgb * (0.20 + 0.30 * stripe) * (0.75 + 0.45 * pulse);
 	ALPHA = 1.0;
 }
 """
