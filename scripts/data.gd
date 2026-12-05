@@ -139,21 +139,34 @@ var LINES := [
 	{"who":"Ananke","cond":"idle","text":"Every vessel on this wheel was spun toward one of three ends. I have never seen a fourth."},
 	{"who":"Ananke","cond":"idle","text":"He is dying, yes. He was always dying. That is what an underworld is for."},
 	{"who":"Ananke","cond":"idle","text":"Take the clay off the wheel too soon and it slumps. Too late and it cracks. You are, I think, exactly on time."},
+	# round 3: workshop greetings (hub_greet) when nothing more specific applies
+	{"who":"Ananke","cond":"hub_greet","text":"Back on the wheel, little pot. Let me feel where the kiln pressed hardest."},
+	{"who":"Ananke","cond":"hub_greet","text":"Mind the shelf, the new pots are still soft. Now — what did the deep teach you?"},
+	{"who":"Ananke","cond":"hub_greet","text":"Every crack you bring home is a map. Sit. We'll read it together."},
+	{"who":"Ananke","cond":"idle","text":"Hands wet, wheel turning, mind still. That is the whole craft, and it took me an age to learn it."},
 	# Boreas offers
 	{"who":"Boreas","cond":"offer","text":"Still, child. Let the cold hold you together."},
 	{"who":"Boreas","cond":"offer","text":"Frost is only patience. Take mine."},
+	{"who":"Boreas","cond":"upgrade","text":"Ha! Colder still. Now you carry winter properly."},
+	{"who":"Boreas","cond":"upgrade","text":"Good. The frost in you has learned to bite."},
 	{"who":"Boreas","cond":"rival_hephaestus","text":"The smith would melt you to nothing. Stand with the north instead."},
 	# Hephaestus offers
 	{"who":"Hephaestus","cond":"offer","text":"Unfinished clay. Come — I'll fire you properly this time."},
 	{"who":"Hephaestus","cond":"offer","text":"The kiln is low, but I have heat to spare for a willing vessel."},
+	{"who":"Hephaestus","cond":"upgrade","text":"There — the seam holds. Another pass in the fire and you'll ring true."},
+	{"who":"Hephaestus","cond":"upgrade","text":"Hotter, harder. That's how I like my work."},
 	{"who":"Hephaestus","cond":"rival_boreas","text":"Frost? Frost cracks you. Fire sets you. Choose well."},
 	# Demeter offers
 	{"who":"Demeter","cond":"offer","text":"Even in a kiln, something wants to grow. Let it be you."},
 	{"who":"Demeter","cond":"offer","text":"Take root, little one. Rooted things are hard to break."},
+	{"who":"Demeter","cond":"upgrade","text":"See how it spreads when you tend it? Grow, little one."},
+	{"who":"Demeter","cond":"upgrade","text":"A second bloom. The cold will hate you for it."},
 	{"who":"Demeter","cond":"rival_nyx","text":"Night offers you an ending. I offer you a season. Take the season."},
 	# Nyx offers
 	{"who":"Nyx","cond":"offer","text":"Come into the ash. No one strikes what they cannot see."},
 	{"who":"Nyx","cond":"offer","text":"I ask for nothing. Only that you remember who kept you hidden."},
+	{"who":"Nyx","cond":"upgrade","text":"Deeper shadow. Fewer will ever find you."},
+	{"who":"Nyx","cond":"upgrade","text":"You keep my gift close. I notice such things."},
 	{"who":"Nyx","cond":"rival_demeter","text":"Growth is just a longer kind of dying. Shadow is kinder. Quieter."},
 	# Charon (shop)
 	{"who":"Charon","cond":"shop","text":"...Hrrm. (He gestures at the wares and holds out a hand for obols.)"},

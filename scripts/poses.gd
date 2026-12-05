@@ -1,0 +1,191 @@
+class_name Poses
+extends RefCounted
+## Round 3 (sean msgs 37883 + 37934): poses by PERSONALITY and by CONTEXT, Hades-style (a character's
+## portrait changes with the situation). Each speaker has a base "talk" pose that says who they are;
+## the context poses are variations of it:
+##   talk     conversation (hub chat, run lines)
+##   offer    boon screen: the god holds a hand out toward the cards / the player (giving)
+##   upgrade  a boon of theirs levels up (Grog): pleased, approving
+##   trade    Charon's shop: palm out for obols        reach   Hades at the surface: hand out to you
+##   receive  the clay child raising the god's orb (the boon you just took), like the Hades boon pickup
+## Directions are in FIGURE space (+Z = facing, +Y = up, +X = the figure's LEFT, which is screen-right in
+## a portrait: the side the text card and the player are on). Arms: upper = shoulder->elbow,
+## lower = elbow->wrist, hand = wrist->fingers. turn = [bone, figure-space axis, degrees]
+## (+X axis = bow forward / nod down, +Y = turn toward screen-right, +Z = lean toward the figure's right).
+## "prop": direction of the held prop's +Y (head of the hammer, blade of the oar) and where the hand grips
+## it (metres along that direction from the prop's centre). "lift": raise a seated figure in the frame.
+
+const X := Vector3(1, 0, 0)
+const Y := Vector3(0, 1, 0)
+const Z := Vector3(0, 0, 1)
+
+const LIB := {
+	"ananke": {
+		# calm, sure hands: the Potter, one hand palm-up as if turning a pot, head bowed to the child
+		"talk": {"clip": "Idle_Talking", "t": 0.4,
+			"aim": {"upperarm_r": Vector3(-0.18, -0.95, 0.22), "lowerarm_r": Vector3(0.25, -0.35, 0.9), "hand_r": Vector3(0.35, -0.2, 0.9),
+				"upperarm_l": Vector3(0.32, -0.8, 0.5), "lowerarm_l": Vector3(0.3, 0.3, 0.9), "hand_l": Vector3(0.25, 0.15, 1.0)},
+			"turn": [["spine_02", X, 4.0], ["Head", X, 14.0], ["Head", Y, 12.0], ["Head", Z, -6.0]]},
+		# heal / fate gate: both hands cupped forward, presenting (a gift held out)
+		"offer": {"clip": "Idle", "t": 0.6,
+			"aim": {"upperarm_r": Vector3(-0.2, -0.55, 0.8), "lowerarm_r": Vector3(0.15, 0.15, 1.0), "hand_r": Vector3(0.25, 0.1, 1.0),
+				"upperarm_l": Vector3(0.25, -0.55, 0.8), "lowerarm_l": Vector3(0.1, 0.15, 1.0), "hand_l": Vector3(-0.1, 0.1, 1.0)},
+			"turn": [["spine_02", X, 8.0], ["Head", X, 10.0], ["Head", Y, 8.0]]},
+	},
+	"boreas": {
+		# restless, proud: wide stance, one arm flung out and up, the other fist on the hip, chest out
+		"talk": {"clip": "Spell_Simple_Idle", "t": 0.6,
+			"aim": {"upperarm_r": Vector3(-0.72, 0.35, 0.6), "lowerarm_r": Vector3(-0.55, 0.62, 0.55),
+				"upperarm_l": Vector3(0.62, -0.7, -0.3), "lowerarm_l": Vector3(-0.55, -0.35, 0.5)},
+			"turn": [["spine_03", X, -9.0], ["spine_02", Z, -5.0], ["Head", X, -10.0], ["Head", Y, 14.0]]},
+		# offer: the left hand thrust toward the cards, palm up; the right arm swept back
+		"offer": {"clip": "Spell_Simple_Idle", "t": 1.2,
+			"aim": {"upperarm_l": Vector3(0.45, -0.1, 0.88), "lowerarm_l": Vector3(0.4, 0.12, 0.9), "hand_l": Vector3(0.45, 0.2, 0.85),
+				"upperarm_r": Vector3(-0.6, -0.65, -0.35), "lowerarm_r": Vector3(-0.35, -0.8, -0.3)},
+			"turn": [["spine_02", Y, 16.0], ["spine_03", X, 6.0], ["Head", Y, 8.0], ["Head", X, -4.0]]},
+		# upgrade: a fist raised high, head thrown back (a gale of a laugh)
+		"upgrade": {"clip": "Spell_Simple_Idle", "t": 0.2,
+			"aim": {"upperarm_r": Vector3(-0.35, 0.92, 0.15), "lowerarm_r": Vector3(-0.1, 1.0, 0.12),
+				"upperarm_l": Vector3(0.62, -0.7, -0.3), "lowerarm_l": Vector3(-0.55, -0.35, 0.5)},
+			"turn": [["spine_03", X, -12.0], ["Head", X, -20.0], ["Head", Y, 10.0]]},
+	},
+	"hephaestus": {
+		# heavy, tired, kind: both hands stacked on the hammer's handle, hammer head on the ground, shoulders low
+		"talk": {"clip": "Idle", "t": 1.2,
+			"aim": {"upperarm_r": Vector3(-0.1, -0.78, 0.62), "lowerarm_r": Vector3(0.35, -0.55, 0.75), "hand_r": Vector3(0.4, -0.3, 0.85),
+				"upperarm_l": Vector3(0.12, -0.78, 0.62), "lowerarm_l": Vector3(-0.25, -0.5, 0.8), "hand_l": Vector3(-0.35, -0.3, 0.85)},
+			"turn": [["spine_01", X, 6.0], ["spine_03", X, 6.0], ["clavicle_l", Z, 6.0], ["clavicle_r", Z, -6.0], ["Head", X, 8.0], ["Head", Y, 12.0], ["Head", Z, 5.0]],
+			"prop": {"dir": Vector3(-0.05, -1.0, 0.12), "grip": 0.44}},
+		# offer: hammer leaning on the free hand side, the left hand held open to you
+		"offer": {"clip": "Idle", "t": 0.4,
+			"aim": {"upperarm_r": Vector3(-0.3, -0.85, 0.3), "lowerarm_r": Vector3(-0.1, -0.55, 0.8),
+				"upperarm_l": Vector3(0.38, -0.45, 0.8), "lowerarm_l": Vector3(0.3, 0.05, 0.95), "hand_l": Vector3(0.35, 0.15, 0.9)},
+			"turn": [["spine_03", X, 4.0], ["Head", Y, 16.0], ["Head", X, 4.0]],
+			"prop": {"dir": Vector3(-0.15, -1.0, 0.2), "grip": 0.44}},
+		# upgrade: hammer hoisted onto the shoulder, chest up (proud of the work)
+		"upgrade": {"clip": "Idle", "t": 0.8,
+			"aim": {"upperarm_r": Vector3(-0.35, 0.15, 0.6), "lowerarm_r": Vector3(0.25, 0.9, -0.2),
+				"upperarm_l": Vector3(0.55, -0.7, -0.2), "lowerarm_l": Vector3(-0.5, -0.4, 0.55)},
+			"turn": [["spine_03", X, -8.0], ["Head", X, -8.0], ["Head", Y, 12.0]],
+			"prop": {"dir": Vector3(-0.25, 0.35, -0.9), "grip": 0.4}},
+	},
+	"demeter": {
+		# stern warmth: arms crossed, chin up
+		"talk": {"clip": "Idle", "t": 2.0,
+			"aim": {"upperarm_r": Vector3(-0.3, -0.75, 0.55), "lowerarm_r": Vector3(0.95, 0.18, 0.25), "hand_r": Vector3(0.9, 0.3, -0.2),
+				"upperarm_l": Vector3(0.3, -0.72, 0.6), "lowerarm_l": Vector3(-0.95, 0.28, 0.12), "hand_l": Vector3(-0.9, 0.3, -0.25)},
+			"turn": [["spine_03", X, -4.0], ["Head", X, -12.0], ["Head", Y, 10.0], ["Head", Z, -4.0]],
+			"prop": {"dir": Vector3(0.35, 0.85, -0.3), "grip": -0.1}},
+		# offer: sickle lowered, the left hand opened to you, head tilted (warmth wins)
+		"offer": {"clip": "Idle", "t": 1.0,
+			"aim": {"upperarm_r": Vector3(-0.25, -0.95, 0.1), "lowerarm_r": Vector3(-0.15, -0.75, 0.6),
+				"upperarm_l": Vector3(0.42, -0.42, 0.8), "lowerarm_l": Vector3(0.38, 0.12, 0.92), "hand_l": Vector3(0.4, 0.25, 0.88)},
+			"turn": [["spine_02", Y, 10.0], ["Head", Z, -12.0], ["Head", Y, 10.0], ["Head", X, 4.0]],
+			"prop": {"dir": Vector3(-0.2, -0.6, 0.8), "grip": -0.12}},
+		# upgrade: both hands open at the chest as if something blooms between them
+		"upgrade": {"clip": "Idle", "t": 0.4,
+			"aim": {"upperarm_r": Vector3(-0.4, -0.55, 0.7), "lowerarm_r": Vector3(-0.35, 0.6, 0.7),
+				"upperarm_l": Vector3(0.4, -0.55, 0.7), "lowerarm_l": Vector3(0.35, 0.6, 0.7)},
+			"turn": [["spine_03", X, -6.0], ["Head", X, -6.0], ["Head", Z, 8.0], ["Head", Y, 6.0]],
+			"prop": {"dir": Vector3(-0.3, 0.9, 0.2), "grip": -0.1}},
+	},
+	"nyx": {
+		# still, distant: arms down, hands open and turned out, feet together, head level
+		"talk": {"clip": "Idle", "t": 0.8,
+			"aim": {"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.32, -0.94, 0.12), "hand_r": Vector3(-0.5, -0.82, 0.25),
+				"upperarm_l": Vector3(0.2, -0.98, 0.05), "lowerarm_l": Vector3(0.32, -0.94, 0.12), "hand_l": Vector3(0.5, -0.82, 0.25),
+				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
+			"turn": [["Head", Y, 6.0]]},
+		# offer: one hand lifted slowly toward you at shoulder height, palm down (bestowing shadow)
+		"offer": {"clip": "Idle", "t": 1.6,
+			"aim": {"upperarm_l": Vector3(0.45, -0.05, 0.9), "lowerarm_l": Vector3(0.42, 0.06, 0.9), "hand_l": Vector3(0.5, -0.15, 0.85),
+				"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.3, -0.94, 0.15),
+				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
+			"turn": [["Head", Y, 14.0], ["Head", X, 6.0]]},
+		# upgrade: both arms open a little from the body, palms out, a slow nod
+		"upgrade": {"clip": "Idle", "t": 2.2,
+			"aim": {"upperarm_r": Vector3(-0.6, -0.78, 0.15), "lowerarm_r": Vector3(-0.7, -0.6, 0.38), "hand_r": Vector3(-0.8, -0.3, 0.5),
+				"upperarm_l": Vector3(0.6, -0.78, 0.15), "lowerarm_l": Vector3(0.7, -0.6, 0.38), "hand_l": Vector3(0.8, -0.3, 0.5),
+				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
+			"turn": [["Head", X, 14.0], ["Head", Y, 6.0]]},
+	},
+	"charon": {
+		# hunched, silent: bent forward over the oar, both hands on it
+		"talk": {"clip": "Idle", "t": 1.6,
+			"aim": {"upperarm_r": Vector3(-0.15, -0.55, 0.82), "lowerarm_r": Vector3(0.2, 0.25, 0.95), "hand_r": Vector3(0.2, 0.35, 0.9),
+				"upperarm_l": Vector3(0.15, -0.72, 0.68), "lowerarm_l": Vector3(-0.42, -0.05, 0.9), "hand_l": Vector3(-0.4, 0.2, 0.9)},
+			"turn": [["spine_01", X, 10.0], ["spine_02", X, 10.0], ["spine_03", X, 8.0], ["neck_01", X, -12.0], ["Head", Y, 10.0]],
+			"prop": {"dir": Vector3(0.05, 1.0, 0.08), "grip": -0.15}},
+		# trade: the free hand held out, palm up, for obols
+		"trade": {"clip": "Idle", "t": 0.6,
+			"aim": {"upperarm_r": Vector3(-0.25, -0.75, 0.6), "lowerarm_r": Vector3(0.1, 0.35, 0.93),
+				"upperarm_l": Vector3(0.38, -0.35, 0.85), "lowerarm_l": Vector3(0.35, 0.05, 0.94), "hand_l": Vector3(0.45, 0.0, 0.9)},
+			"turn": [["spine_01", X, 8.0], ["spine_02", X, 8.0], ["neck_01", X, -10.0], ["Head", Y, 16.0]],
+			"prop": {"dir": Vector3(-0.1, 1.0, 0.05), "grip": -0.25}},
+	},
+	"hades": {
+		# weary, seated: the only seated portrait; elbow on the knee, head low
+		"talk": {"clip": "Sitting_Idle", "t": 0.3, "lift": 0.42,
+			"aim": {"upperarm_r": Vector3(-0.2, -0.65, 0.72), "lowerarm_r": Vector3(0.35, 0.35, 0.85),
+				"upperarm_l": Vector3(0.22, -0.8, 0.5), "lowerarm_l": Vector3(0.05, -0.35, 0.94)},
+			"turn": [["spine_02", X, 12.0], ["spine_03", X, 6.0], ["Head", X, 10.0], ["Head", Y, 14.0], ["Head", Z, 6.0]]},
+		# reach: at the surface he holds a hand out to his child
+		"reach": {"clip": "Sitting_Idle", "t": 0.9, "lift": 0.42,
+			"aim": {"upperarm_l": Vector3(0.4, -0.15, 0.9), "lowerarm_l": Vector3(0.35, 0.02, 0.94), "hand_l": Vector3(0.45, 0.0, 0.9),
+				"upperarm_r": Vector3(-0.22, -0.8, 0.5), "lowerarm_r": Vector3(0.0, -0.35, 0.94)},
+			"turn": [["spine_02", X, 4.0], ["Head", Y, 18.0], ["Head", X, -2.0]]},
+	},
+	"player": {
+		# the clay child raising the god's orb overhead (the boon pickup moment of Hades)
+		"receive": {"clip": "Sword_Idle", "t": 0.3,
+			"aim": {"upperarm_l": Vector3(0.3, 0.92, 0.2), "lowerarm_l": Vector3(0.1, 1.0, 0.12), "hand_l": Vector3(0.05, 1.0, 0.0),
+				"upperarm_r": Vector3(-0.35, -0.9, 0.2), "lowerarm_r": Vector3(-0.15, -0.6, 0.78)},
+			"turn": [["spine_03", X, -8.0], ["Head", X, -18.0], ["Head", Y, 18.0]]},
+	},
+}
+
+## Portrait contexts each speaker has (art/portraits/<key>.png = talk, <key>_<ctx>.png for the others).
+static func contexts(key: String) -> Array:
+	if not LIB.has(key): return []
+	return LIB[key].keys()
+
+## Which context a spoken line belongs to, from its LINES `cond` (talk when nothing else fits).
+static func ctx_for(cond: String) -> String:
+	if cond == "offer" or cond.begins_with("rival_") or cond == "duo": return "offer"
+	if cond == "upgrade": return "upgrade"
+	if cond == "shop": return "trade"
+	if cond in ["heal", "fate_gate"]: return "offer"
+	if cond == "surface" or cond.begins_with("ending_"): return "reach"
+	return "talk"
+
+## Put a figure (ClayRig) into a pose. sway > 0 keeps a slow breathing loop on top (room idle).
+static func apply(fig: Node3D, key: String, ctx := "talk", sway := 0.0) -> PoseMod:
+	if not LIB.has(key) or fig == null: return null
+	var set: Dictionary = LIB[key]
+	var p: Dictionary = set.get(ctx, set.get("talk", set.values()[0]))
+	var sk: Skeleton3D = fig.get("skel")
+	if sk == null: return null
+	var mod: PoseMod = null
+	for c in sk.get_children():
+		if c is PoseMod: mod = c
+	if mod == null:
+		mod = PoseMod.new(); mod.name = "PoseMod"
+		sk.add_child(mod)
+	mod.fig = fig
+	mod.set_pose(p)
+	mod.sway = sway
+	mod.prop = null; mod.prop_dir = Vector3.ZERO
+	if p.has("prop"):
+		var props := fig.find_children("Prop", "Node3D", true, false)
+		if props.size() > 0:
+			mod.prop = props[0] as Node3D
+			mod._prop_scale = mod.prop.global_transform.basis.get_scale()
+			mod.prop_dir = p.prop.dir
+			mod.prop_grip = float(p.prop.grip)
+	if "loco_idle" in fig: fig.set("loco_idle", String(p.get("clip", "Idle")))
+	var ap: AnimationPlayer = fig.get("ap")
+	if ap and ap.has_animation(String(p.get("clip", "Idle"))):
+		ap.play(String(p.get("clip", "Idle")), 0.0)
+		ap.seek(minf(float(p.get("t", 0.0)), ap.current_animation_length * 0.9), true)
+		if sway <= 0.0: ap.speed_scale = 0.0
+	return mod

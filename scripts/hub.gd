@@ -16,6 +16,9 @@ var wheel_pos := Vector3(-7, 0, -3)
 var oath_pos := Vector3(7, 0, -3)
 var _nodes := []
 var _prompt := ""
+var _ananke_yaw0 := 0.0
+const TALK_R := 3.0     # stand this close to Ananke to talk ([E])
+const LOOK_R := 4.0     # she turns toward you inside this radius
 
 func _ready() -> void:
 	add_to_group("hub")
@@ -28,8 +31,17 @@ func enter(the_ui) -> void:
 	if ui:
 		ui.set_room_label("The Potter's Workshop")
 		ui.hub_banner(Save.data.shards, Save.data.embers, Save.data.clears, Save.data.deaths)
-	# Ananke greets by run count
-	_say("Ananke", "hub_greet")
+	# Ananke greets by run count / how the last run ended
+	_say("Ananke", _greet_cond())
+
+## Round 3: first visit, run milestones and the last death speak first; otherwise a workshop greeting.
+func _greet_cond() -> String:
+	var runs := int(Save.data.get("runs", 0))
+	if runs == 0: return "first_ever"
+	if runs == 3 or runs == 5: return "run_%d" % runs
+	var last := String(Save.data.get("last_cause", ""))
+	if last != "" and randf() < 0.6: return last
+	return "hub_greet"
 
 func _build() -> void:
 	for n in _nodes:
@@ -45,6 +57,9 @@ func _build() -> void:
 	ananke = Clay.figure("ananke")
 	ananke.position = Vector3(0, 0, 2)
 	world_add(ananke)
+	# round 3 (sean msg 37934): her talk pose, breathing (slow sway), and she turns to face you
+	Poses.apply(ananke, "ananke", "talk", 4.0)
+	_ananke_yaw0 = ananke.rotation.y
 	world_add(_potters_wheel(Vector3(0, 0, 3.1), 1.0))
 	# Potter's Wheel station (upgrade tree): a great wheel with glowing spokes
 	world_add(_potters_wheel(wheel_pos, 1.7, true))
@@ -98,8 +113,10 @@ func _process(_dt: float) -> void:
 		if is_instance_valid(n) and n.has_meta("spin"): n.rotation.y += _dt * 0.8
 	if player == null or not is_instance_valid(player): return
 	var p := player.global_position
+	_face_player(p, _dt)
 	var np := ""
-	if p.distance_to(door_pos) < 2.2: np = "door"
+	if ananke and p.distance_to(ananke.global_position) < TALK_R: np = "ananke"
+	elif p.distance_to(door_pos) < 2.2: np = "door"
 	elif p.distance_to(wheel_pos) < 2.2: np = "wheel"
 	elif p.distance_to(oath_pos) < 2.2: np = "oath"
 	if np != _prompt:
@@ -108,8 +125,20 @@ func _process(_dt: float) -> void:
 	if np != "" and Input.is_action_just_pressed("interact"):
 		_activate(np)
 
+## Ananke turns her head-and-shoulders toward the player when near (eased, limited to +-60 deg so she
+## stays at her wheel), and back to the wheel when they walk off.
+func _face_player(p: Vector3, dt: float) -> void:
+	if ananke == null or not is_instance_valid(ananke): return
+	var to := p - ananke.global_position
+	var want := _ananke_yaw0
+	if Vector2(to.x, to.z).length() < LOOK_R:
+		var yaw := atan2(to.x, to.z)
+		want = _ananke_yaw0 + clampf(wrapf(yaw - _ananke_yaw0, -PI, PI), deg_to_rad(-60), deg_to_rad(60))
+	ananke.rotation.y = lerp_angle(ananke.rotation.y, want, 1.0 - exp(-6.0 * dt))
+
 func _prompt_text(np: String) -> String:
 	match np:
+		"ananke": return "[E] Talk to Ananke"
 		"door": return "[E] Enter the Kiln — begin a descent"
 		"wheel": return "[E] Potter's Wheel (spend Shards)"
 		"oath": return "[E] Fate's Ledger & Oaths"
@@ -117,6 +146,8 @@ func _prompt_text(np: String) -> String:
 
 func _activate(np: String) -> void:
 	match np:
+		"ananke":
+			_say("Ananke", "idle")
 		"door":
 			emit_signal("start_run_requested")
 		"wheel":
@@ -149,7 +180,9 @@ func _say(who: String, cond: String) -> void:
 	var pool := Data.LINES.filter(func(l): return l.who == who and l.cond == cond and not Save.line_seen(l.text))
 	if pool.is_empty():
 		pool = Data.LINES.filter(func(l): return l.who == who and l.cond == cond)
-	if pool.is_empty(): return
+	if pool.is_empty():
+		if cond != "hub_greet" and who == "Ananke": _say(who, "hub_greet")
+		return
 	var line = pool[randi() % pool.size()]
 	Save.mark_line(line.text)
-	if ui: ui.say(who, line.text)
+	if ui: ui.say(who, line.text, Poses.ctx_for(cond))

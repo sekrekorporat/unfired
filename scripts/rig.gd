@@ -407,10 +407,10 @@ func _dress_npc(k: String) -> void:
 			_q_garment(Q_MR, ["Bracer", "Belt_1"], Color(0.80, 0.55, 0.35))
 			if not q_on: attach("Head", _part(Clay._sph(0.13), Clay.mat(Color(0.14, 0.09, 0.07), 0.4), Vector3.ZERO, Vector3(0.66, 0.55, 0.42)), Vector3(0, -0.04, 0.065))  # beard
 			_eyes(Color(1.0, 0.6, 0.2), 4.0)
-			var ham := Node3D.new()
-			ham.add_child(_part(Clay._cyl(0.025, 0.025, 0.6, 8), lea, Vector3(0, 0, 0.0)))
-			ham.add_child(_part(Clay._box(Vector3(0.26, 0.14, 0.14)), Clay.mat(Color(0.2, 0.18, 0.2), 0.7), Vector3(0, 0.3, 0)))
-			ham.add_child(_glow_part(Clay._box(Vector3(0.27, 0.03, 0.15)), Color(1.0, 0.5, 0.15), 3.0, Vector3(0, 0.3, 0)))
+			var ham := Node3D.new(); ham.name = "Prop"   # round 3: long enough to lean on (head on the ground)
+			ham.add_child(_part(Clay._cyl(0.03, 0.03, 0.85, 8), lea, Vector3(0, 0, 0.0)))
+			ham.add_child(_part(Clay._box(Vector3(0.28, 0.15, 0.15)), Clay.mat(Color(0.2, 0.18, 0.2), 0.7), Vector3(0, 0.42, 0)))
+			ham.add_child(_glow_part(Clay._box(Vector3(0.29, 0.03, 0.16)), Color(1.0, 0.5, 0.15), 3.0, Vector3(0, 0.42, 0)))
 			attach("hand_r", ham, Vector3(0, 0, 0.02))
 		"demeter":
 			_skin(Color(0.80, 0.68, 0.55), 0.6)
@@ -422,7 +422,7 @@ func _dress_npc(k: String) -> void:
 			for i in 9:   # wheat crown
 				var a := -1.3 + i * 0.325
 				attach("Head", _part(Clay._cyl(0.012, 0.02, 0.22, 5), gold), Vector3(sin(a) * 0.13, 0.22, -cos(a) * 0.06), Vector3(-12, 0, -a * 20))
-			var sick := Node3D.new()
+			var sick := Node3D.new(); sick.name = "Prop"
 			sick.add_child(_part(Clay._cyl(0.022, 0.022, 0.4, 8), Clay.mat(Color(0.4, 0.28, 0.16), 0.5)))
 			sick.add_child(_glow_part(Clay._cyl(0.25, 0.25, 0.02, 16), Color(0.7, 1.0, 0.5), 1.6, Vector3(0.12, 0.22, 0), Vector3(1, 1, 0.25), Vector3(90, 0, 0)))
 			attach("hand_r", sick, Vector3(0, 0, 0.02))
@@ -448,7 +448,7 @@ func _dress_npc(k: String) -> void:
 			attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.05, 0.03, 0.07), 0.3), Vector3.ZERO, Vector3(1.0, 1.1, 0.7)), Vector3(0, 0.0, 0.08))
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(-0.045, 0.03, 0.15))
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(0.045, 0.03, 0.15))
-			var oar := Node3D.new()
+			var oar := Node3D.new(); oar.name = "Prop"
 			oar.add_child(_part(Clay._cyl(0.025, 0.025, 1.8, 8), Clay.mat(Color(0.3, 0.22, 0.15), 0.5)))
 			oar.add_child(_part(Clay._box(Vector3(0.16, 0.42, 0.03)), trim, Vector3(0, 0.95, 0)))
 			attach("hand_r", oar, Vector3(0, 0, 0.02))

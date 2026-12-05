@@ -168,6 +168,9 @@ func _make_theme() -> Theme:
 func _ready() -> void:
 	add_to_group("hud")
 	layer = 10
+	# round 3 P2a (QA 2 S1): the UI must keep running while the tree is paused, or the pause menu is
+	# dead and the second Esc never arrives. Gameplay nodes (world, player, enemies) stay pausable.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	var th := _make_theme()
 	if get_tree() and get_tree().root: get_tree().root.theme = th
 	# v2.2: a CanvasLayer breaks theme inheritance, so modal buttons fell back to Godot's default font.
@@ -325,8 +328,13 @@ func _build_dialogue(root: Control) -> void:
 	dlg_title = _lbl("", FONT_SC, 24, GOLD_HI, 4)
 	pv.add_child(dlg_title)
 
-func _portrait(who: String) -> Texture2D:
+## Round 3 (sean msg 37934): each speaker has a portrait per context (talk / offer / upgrade / trade / reach),
+## like Hades swaps a character's pose by situation. Falls back to the talk portrait.
+func _portrait(who: String, ctx := "talk") -> Texture2D:
 	var key: String = SPEAKERS.get(who, {}).get("key", who.to_lower())
+	if ctx != "" and ctx != "talk":
+		var pc := "res://art/portraits/%s_%s.png" % [key, ctx]
+		if ResourceLoader.exists(pc): return load(pc)
 	var p := "res://art/portraits/%s.png" % key
 	if ResourceLoader.exists(p): return load(p)
 	return null
@@ -393,9 +401,9 @@ func hub_banner(sh:int, em:int, cl:int, de:int) -> void:
 	if curr_lbl: curr_lbl.text = "◆ %d Shards     ✦ %d Embers     Clears %d     Deaths %d" % [sh, em, cl, de]
 
 # ---------------- dialogue ----------------
-func say(who: String, text: String) -> void:
+func say(who: String, text: String, ctx := "talk") -> void:
 	if not dlg_box: return
-	_last_line = {"who": who, "text": text}
+	_last_line = {"who": who, "text": text, "ctx": ctx}
 	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	dlg_box.visible = true
 	_hud_chrome(false)
@@ -405,7 +413,7 @@ func say(who: String, text: String) -> void:
 	var ps := dlg_plate.get_theme_stylebox("panel") as StyleBoxFlat
 	if ps: ps.bg_color = Color(sp.col.darkened(0.62), 0.98)
 	dlg_txt.text = text
-	var tex := _portrait(who)
+	var tex := _portrait(who, ctx)
 	dlg_portrait.texture = tex
 	dlg_portrait.visible = tex != null
 	var dur: float = clamp(2.5 + text.length() * 0.05, 4.0, 9.0)
@@ -425,6 +433,10 @@ func _hud_chrome(v: bool) -> void:
 		(c as CanvasItem).visible = v
 
 func _unhandled_input(e: InputEvent) -> void:
+	# round 3 P2a: the pause key is handled HERE (this layer runs while paused; main does not).
+	if e.is_action_pressed("pause"):
+		if _handle_pause_key(): get_viewport().set_input_as_handled()
+		return
 	# Interact / attack skips the current line (like advancing a Hades conversation)
 	if dlg_box and dlg_box.visible and modal == null:
 		if e.is_action_pressed("interact") or e.is_action_pressed("attack"):
@@ -538,7 +550,7 @@ func show_boons(choices: Array, god: String) -> void:
 	glow.texture = gt; glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glow.stretch_mode = TextureRect.STRETCH_SCALE
 	glow.position = Vector2(-120, 120); glow.size = Vector2(900, 900); glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(glow)
-	var tex := _portrait(god)
+	var tex := _portrait(god, "offer")   # the giving pose: hand held out toward the player
 	if tex:
 		var p := TextureRect.new(); p.texture = tex
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -638,6 +650,57 @@ func _boon_desc(b: Dictionary, rarity: String) -> String:
 	return d % v
 func hide_boons() -> void:
 	if _modal_name == "boons": _close_modal()
+
+## Round 3 (sean msg 37934, "boon receival"): after a pick, the clay child raises the god's orb for a
+## moment (portrait left, god-coloured glow, boon name banner), like Zagreus's boon pickup in Hades.
+## Not a modal: it never takes input and fades out on its own.
+var _receive_box: Control
+func show_receive(boon_name: String, god: String, rarity := "common") -> void:
+	if not hud_root: return
+	if _receive_box and is_instance_valid(_receive_box): _receive_box.queue_free()
+	var gkey := ""
+	for k in Data.GODS:
+		if String(Data.GODS[k].name) == god: gkey = k
+	var gcol: Color = Data.GODS[gkey].tint if gkey != "" else GOLD
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_receive_box = root
+	hud_root.add_child(root)
+	var glow := TextureRect.new()
+	var gt := GradientTexture2D.new(); var g := Gradient.new()
+	g.set_color(0, Color(gcol, 0.45)); g.set_color(1, Color(gcol, 0.0))
+	gt.gradient = g; gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5); gt.width = 256; gt.height = 256
+	glow.texture = gt; glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.position = Vector2(-160, 60); glow.size = Vector2(900, 900); glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(glow)
+	var tex := _portrait("player", "receive_" + gkey)
+	if tex == null: tex = _portrait("player", "receive")
+	if tex:
+		var p := TextureRect.new(); p.texture = tex
+		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		p.position = Vector2(10, 80); p.size = Vector2(640, 1000); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(p)
+	var ban := PanelContainer.new()
+	var bs := _slate(0.95, GOLD_HI, 2, 16)
+	bs.bg_color = Color(gcol.darkened(0.72), 0.95)
+	bs.content_margin_left = 34; bs.content_margin_right = 34
+	_framed(ban, bs)
+	ban.position = Vector2(640, 760)
+	root.add_child(ban)
+	var bv := VBoxContainer.new(); bv.add_theme_constant_override("separation", 0)
+	ban.add_child(bv)
+	bv.add_child(_lbl("BOON OF %s" % god.to_upper(), FONT_SC, 34, gcol.lightened(0.4), 5))
+	var rcol: Color = Data.RARITY.get(rarity, {}).get("tint", BONE)
+	bv.add_child(_lbl(boon_name, FONT_HEAD, 48, Color(1, 0.95, 0.85), 8))
+	bv.add_child(_lbl(String(Data.RARITY.get(rarity, {}).get("name", "")), FONT_SC, 34, rcol, 5))
+	root.modulate.a = 0.0
+	var tw := root.create_tween()
+	tw.tween_property(root, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(1.35)
+	tw.tween_property(root, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(root.queue_free)
 
 func _focus_first(v: Node) -> void:
 	for c in v.get_children():
@@ -800,6 +863,21 @@ func show_title(main) -> void:
 	_focus_first(v)
 
 # ---------------- pause ----------------
+## Esc: closes Options/Controls back to where they were opened (title or pause), closes the pause
+## menu, or opens it in the hub / a run. Does nothing on title, ending, run-over. Returns true if used.
+func _handle_pause_key() -> bool:
+	if _modal_name in ["options", "controls"]:
+		_close_modal_to_prev()
+		return true
+	if paused:
+		resume()
+		return true
+	if _modal_name in ["title", "ending", "runover"]: return false
+	var m := get_tree().get_first_node_in_group("main")
+	if m and not (String(m.get("screen")) in ["hub", "run"]): return false
+	toggle_pause()
+	return true
+
 func toggle_pause() -> void:
 	if _modal_name in ["title","ending","runover"]: return
 	if paused:

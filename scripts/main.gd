@@ -133,9 +133,10 @@ func _process(dt: float) -> void:
 		var want := fp + cam_offset()
 		cam.global_position = cam.global_position.lerp(want, clamp(dt*CAM_LERP, 0, 1))
 
-func _unhandled_input(e: InputEvent) -> void:
-	if e.is_action_pressed("pause") and screen in ["hub","run"]:
-		ui.toggle_pause()
+func _unhandled_input(_e: InputEvent) -> void:
+	# round 3 P2a: the pause key moved to ui.gd (_handle_pause_key), which keeps running while the
+	# tree is paused. Handling it here as well would toggle twice.
+	pass
 
 # ---------------- screens ----------------
 func _clear_world() -> void:
@@ -169,6 +170,7 @@ func show_hub() -> void:
 func start_run() -> void:
 	_clear_world()
 	screen = "run"
+	if ui: ui.set_prompt("")   # round 3 (QA bug 3): the hub's door prompt no longer follows you into the run
 	run = preload("res://scripts/run.gd").new()
 	world.add_child(run)
 	run.begin(run, ui)   # run builds rooms as its own children

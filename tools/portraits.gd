@@ -5,26 +5,57 @@ extends Node
 ## then tools/portraits_fx.sh adds the ink outline + aura.
 
 var out := "/tmp"
+const KINDS_ALL := {"player":"player"}
 const KINDS := {"ananke":"ananke", "boreas":"boreas", "hephaestus":"hephaestus", "demeter":"demeter",
 	"nyx":"nyx", "charon":"charon", "hades":"hades", "kilnwarden":"boss"}
 const RIM := {"ananke":Color(1.0,0.8,0.4), "boreas":Color(0.55,0.85,1.0), "hephaestus":Color(1.0,0.5,0.2),
-	"demeter":Color(0.6,1.0,0.45), "nyx":Color(0.7,0.5,1.0), "charon":Color(0.7,0.5,1.0), "hades":Color(1.0,0.3,0.2), "kilnwarden":Color(1.0,0.5,0.15)}
+	"demeter":Color(0.6,1.0,0.45), "nyx":Color(0.7,0.5,1.0), "charon":Color(0.7,0.5,1.0), "hades":Color(1.0,0.3,0.2), "kilnwarden":Color(1.0,0.5,0.15), "player":Color(0.4,0.95,1.0)}
 
-## v2.2: a different pose per speaker (sean msg 37795; eval: "same stiff pose for every god").
-const POSE := {"ananke": ["Idle_Talking", 0.4], "boreas": ["Spell_Simple_Idle", 0.6], "hephaestus": ["Idle_Talking", 1.2],
-	"demeter": ["Idle_Talking", 2.2], "nyx": ["Idle", 0.8], "charon": ["Idle", 1.6], "hades": ["Idle_Talking", 3.4]}
+## Round 3 (sean msgs 37883 + 37934): poses by personality AND context come from scripts/poses.gd
+## (Poses.LIB). <key>.png = talk; <key>_<ctx>.png = offer / upgrade / trade / reach; player_receive.png =
+## the clay child raising a god's orb (boon pickup). --only <key> renders one speaker's set.
 
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	if "--out" in a: out = a[a.find("--out") + 1]
 	var only := ""
 	if "--only" in a: only = a[a.find("--only") + 1]
+	var jobs := []
 	for key in KINDS:
-		if only != "" and key != only: continue
-		await _render(key)
+		var cx: Array = Poses.contexts(key)
+		if cx.is_empty(): cx = ["talk"]
+		for c in cx: jobs.append([key, c])
+	# the boon pickup: the clay child raises the chosen god's orb, one render per god colour
+	for g in Data.GODS: jobs.append(["player", "receive", g])
+	for j in jobs:
+		if only != "" and j[0] != only: continue
+		await _render(j[0], j[1], j[2] if j.size() > 2 else "")
 	get_tree().quit()
 
-func _render(key: String) -> void:
+## A glowing orb in the figure's left hand (raised), tinted by the god, with a small light so the
+## god's colour falls on the face (Hades boon pickup energy).
+func _orb(f: Node3D, gkey: String) -> void:
+	var c: Color = Data.GODS[gkey].tint
+	var sk: Skeleton3D = f.get("skel")
+	if sk == null: return
+	var hi := sk.find_bone("hand_l"); var mi := sk.find_bone("middle_01_l")
+	var dir := Vector3(0.1, 0, 0)
+	if hi >= 0 and mi >= 0:
+		var s2r: Transform3D = f.call("_skel_to_rig")
+		dir = (s2r * sk.get_bone_global_rest(mi)).origin - (s2r * sk.get_bone_global_rest(hi)).origin
+	var orb := Node3D.new()
+	orb.add_child(Clay._mi(Clay._sph(0.085), Clay.glow(c.lightened(0.35), 4.0)))
+	var halo := Clay._mi(Clay._sph(0.15), Clay.glow(c, 1.6))
+	var hm := halo.material_override as StandardMaterial3D
+	if hm:
+		hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; hm.albedo_color = Color(c, 0.35)
+		hm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	orb.add_child(halo)
+	var l := OmniLight3D.new(); l.light_color = c; l.light_energy = 2.2; l.omni_range = 1.6
+	orb.add_child(l)
+	f.call("attach", "hand_l", orb, dir * 1.9)
+
+func _render(key: String, ctx := "talk", gkey := "") -> void:
 	var sv := SubViewport.new()
 	sv.size = Vector2i(900, 1400)
 	sv.transparent_bg = true
@@ -42,27 +73,32 @@ func _render(key: String) -> void:
 	var rim := DirectionalLight3D.new(); rim.light_color = RIM[key]; rim.light_energy = 1.6
 	rim.rotation_degrees = Vector3(-15, 160, 0); sv.add_child(rim)
 	var holder := CharacterBody3D.new(); sv.add_child(holder)
-	var f: Node3D = Clay.figure(KINDS[key])
+	var kind: String = KINDS.get(key, KINDS_ALL.get(key, key))
+	var f: Node3D = Clay.figure(kind)
 	holder.add_child(f)
 	f.rotation.y = deg_to_rad(28)     # turned toward screen-right (the portrait stands left)
 	var s: float = f.scale.y
+	var pose: Dictionary = Poses.LIB.get(key, {}).get(ctx, {})
+	holder.position.y = float(pose.get("lift", 0.0)) * s
 	var cam := Camera3D.new(); sv.add_child(cam)
 	cam.fov = 21
 	var cy := 1.42 * s
-	var d := 3.9 * s
+	# round 3: pulled back from 3.9 so flung arms, the hammer and the oar stay inside the canvas
+	var d := 4.35 * s
+	if key == "kilnwarden": d = 4.7 * s
+	if key == "player" and ctx == "receive": cy = 1.55 * s; d = 4.6 * s
 	cam.position = Vector3(0, cy - 0.12 * s, d)
 	cam.look_at(Vector3(0, cy, 0))
 	cam.current = true
-	if key in POSE and "loco_idle" in f: f.loco_idle = POSE[key][0]
-	for i in 50: await get_tree().process_frame
-	if key in POSE:
-		var aps := f.find_children("*", "AnimationPlayer", true, false)
-		if aps.size() > 0:
-			var ap := aps[0] as AnimationPlayer
-			if ap.has_animation(POSE[key][0]):
-				ap.play(POSE[key][0]); ap.seek(minf(POSE[key][1], ap.current_animation_length * 0.9), true); ap.speed_scale = 0.0
-		for i in 3: await get_tree().process_frame
+	for i in 20: await get_tree().process_frame
+	if gkey != "": _orb(f, gkey)
+	if not pose.is_empty():
+		Poses.apply(f, key, ctx)
+	for i in 30: await get_tree().process_frame
 	await RenderingServer.frame_post_draw
-	sv.get_texture().get_image().save_png("%s/%s.png" % [out, key])
+	var name := key if ctx == "talk" else "%s_%s" % [key, ctx]
+	if gkey != "": name += "_" + gkey
+	sv.get_texture().get_image().save_png("%s/%s.png" % [out, name])
+	print("PORTRAIT ", name)
 	sv.queue_free()
 	await get_tree().process_frame

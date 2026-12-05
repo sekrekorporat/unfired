@@ -168,7 +168,12 @@ func choose_door(i: int) -> void:
 		"maxhp": Game.max_hp += 15; Game.hp += 15; Game.emit_signal("hp_changed", Game.hp, Game.max_hp); _advance()
 		"grog":
 			if Game.boons.size() > 0:
-				Game.grog(Game.boons.keys()[0])
+				var slot: String = Game.boons.keys()[0]
+				Game.grog(slot)
+				# round 3 (sean msg 37934, "boon upgrade"): the god whose boon grew answers in a pleased pose
+				var b: Dictionary = Data.boon_by_id(String(Game.boons[slot].id))
+				if b.has("god") and Data.GODS.has(b.god):
+					_say(Data.GODS[b.god].name, "upgrade")
 			_advance()
 		"shards": Game.add_shards(15); _advance()
 		"embers": Game.add_embers(5); _advance()
@@ -213,6 +218,8 @@ func choose_boon(i: int) -> void:
 	if i < 0 or i >= pending_boons.size(): i = 0
 	var c = pending_boons[i]
 	Game.add_boon(c.boon, c.rarity, 1)
+	if ui and ui.has_method("show_receive") and Data.GODS.has(String(c.boon.get("god", ""))):
+		ui.show_receive(String(c.boon.name), Data.GODS[c.boon.god].name, String(c.rarity))
 	# duo notice
 	if Game.active_duos().size() > 0:
 		_say("Boreas", "duo")
@@ -324,6 +331,7 @@ func surface_choice(choice: String) -> void:
 	_say("Hades", "ending_" + choice)
 	var e := Game.resolve_ending(choice)
 	Game.run_time = Game.run_time
+	Save.data["last_cause"] = "clear"
 	Game.end_run(true)
 	finished = true
 	if ui: ui.show_ending(e, _run_stats(true))
@@ -333,6 +341,7 @@ func on_player_death() -> void:
 	if finished: return
 	finished = true
 	Audio.play("death")
+	Save.data["last_cause"] = _cause_of_death()   # Ananke greets you with it in the workshop
 	Game.end_run(false)
 	if ui: ui.show_run_over(_cause_of_death(), _run_stats(false), self)
 
@@ -384,4 +393,4 @@ func _say(who: String, cond: String) -> void:
 	if pool.is_empty(): return
 	var line = pool[randi() % pool.size()]
 	Save.mark_line(line.text)
-	if ui: ui.say(who, line.text)
+	if ui: ui.say(who, line.text, Poses.ctx_for(cond))
