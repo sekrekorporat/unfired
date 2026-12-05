@@ -367,7 +367,7 @@ func _has_passive(id: String) -> bool:
 func _flash(c: Color, _t: float) -> void:
 	if not model: return
 	Clay.flash(model, c, 1.5)
-	get_tree().create_timer(0.08).timeout.connect(func(): _clear_flash())
+	get_tree().create_timer(0.1).timeout.connect(func(): _clear_flash())   # >= 0.08 s: a 60 fps capture catches it
 
 func _clear_flash() -> void:
 	if not model: return

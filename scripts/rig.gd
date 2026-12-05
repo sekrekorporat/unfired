@@ -233,8 +233,9 @@ func _dress_player() -> void:
 
 func _dress_lunger() -> void:
 	scale = Vector3(0.66, 0.78, 0.66)
-	_skin(Color(0.22, 0.13, 0.12), 0.8)
-	var m := Clay.mat(Color(0.42, 0.13, 0.12), 0.5)
+	# round 3 (MUST 3): pale ash-grey slip body so it reads against the red-brown floor; dark red = accents only
+	_skin(Color(0.62, 0.60, 0.64), 0.8)
+	var m := Clay.mat(Color(0.50, 0.15, 0.13), 0.5)
 	var bonec := Clay.mat(Color(0.86, 0.78, 0.64), 0.5)
 	# crested spike helm
 	attach("Head", _part(Clay._cyl(0.0, 0.16, 0.42, 8), m), Vector3(0, 0.2, -0.02), Vector3(-20, 0, 0))
@@ -268,9 +269,10 @@ func _dress_lobber() -> void:
 
 func _dress_brute() -> void:
 	scale = Vector3(1.2, 1.0, 1.15)
-	_skin(Color(0.48, 0.21, 0.15), 0.45, 0.016)
-	var m := Clay.mat(Color(0.32, 0.15, 0.12), 0.45, true, 0.02)
-	var stone := Clay.mat(Color(0.30, 0.27, 0.27), 0.4, true, 0.02)
+	# round 3 (MUST 3): light basalt blue-grey (was dark red-brown, dE 8 against the floor)
+	_skin(Color(0.52, 0.56, 0.66), 0.45, 0.016)
+	var m := Clay.mat(Color(0.30, 0.33, 0.42), 0.45, true, 0.02)
+	var stone := Clay.mat(Color(0.66, 0.63, 0.60), 0.4, true, 0.02)
 	# pauldrons
 	attach("clavicle_l", _part(Clay._sph(0.2), m, Vector3.ZERO, Vector3(1.1, 0.7, 1.1)), Vector3(0.1, 0.08, 0))
 	attach("clavicle_r", _part(Clay._sph(0.2), m, Vector3.ZERO, Vector3(1.1, 0.7, 1.1)), Vector3(-0.1, 0.08, 0))
@@ -289,8 +291,8 @@ func _dress_brute() -> void:
 
 func _dress_elite() -> void:
 	scale = Vector3(1.25, 1.08, 1.2)
-	_skin(Color(0.24, 0.15, 0.30), 0.7, 0.016)
-	var shell := Clay.mat(Color(0.16, 0.10, 0.22), 0.8, true, 0.02)
+	_skin(Color(0.50, 0.38, 0.66), 0.7, 0.016)   # round 3: violet kept, lifted to mid value
+	var shell := Clay.mat(Color(0.32, 0.22, 0.46), 0.8, true, 0.02)
 	var gold := Clay.mat(Color(0.9, 0.68, 0.28), 0.9, true, 0.012)
 	attach("clavicle_l", _part(Clay._sph(0.22), shell, Vector3.ZERO, Vector3(1.2, 0.75, 1.2)), Vector3(0.1, 0.1, 0))
 	attach("clavicle_r", _part(Clay._sph(0.22), shell, Vector3.ZERO, Vector3(1.2, 0.75, 1.2)), Vector3(-0.1, 0.1, 0))
@@ -312,8 +314,8 @@ func _dress_elite() -> void:
 func _dress_boss() -> void:
 	# The Kilnwarden: a towering basalt-clay warden with a live kiln for a torso.
 	scale = Vector3.ONE * 2.35
-	_skin(Color(0.30, 0.13, 0.10), 0.55, 0.01)
-	var m := Clay.mat(Color(0.22, 0.10, 0.08), 0.5, true, 0.012)
+	_skin(Color(0.48, 0.45, 0.48), 0.55, 0.01)   # round 3: basalt grey so the warden reads against the dark heart floor
+	var m := Clay.mat(Color(0.30, 0.27, 0.30), 0.5, true, 0.012)
 	var brick := Clay.mat(Color(0.55, 0.24, 0.15), 0.5, true, 0.012)
 	# kiln torso (urn shell) with a glowing firing-mouth
 	attach("spine_02", Clay.pot(Clay.URN, brick, Vector3(0.3, 0.27, 0.27)), Vector3(0, -0.22, 0))

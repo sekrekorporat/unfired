@@ -61,6 +61,8 @@ var _dim: Control
 var paused := false
 var _modal_name := ""
 var _last_line := {"who":"", "text":""}
+var _ebars: Control           # round 3 P3: enemy health bars (drawn over the 3D view)
+var _btn_w := 1030.0          # button / paragraph width of the open modal (narrower for a choice beside a portrait)
 var _room_tw: Tween
 
 # ---------------------------------------------------------------- frame helpers
@@ -273,10 +275,51 @@ func _build_hud() -> void:
 	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 34, GOLD_HI, 8)
 	bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_box.add_child(bn)
-	boss_bar = _bar(900, 20, Color(0.80, 0.30, 0.08), Color(1.0, 0.7, 0.3))
+	# round 3 P2b: 900x26, bright red fill, 2 px gold frame (was 900x20, dark orange, dimmed under the talk layer)
+	boss_bar = _bar(900, 26, Color(0.90, 0.13, 0.08), Color(1.0, 0.45, 0.28))
+	var bbg := (boss_bar.get_theme_stylebox("background") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	bbg.border_color = GOLD; bbg.set_border_width_all(2)
+	bbg.bg_color = Color(0.10, 0.03, 0.03, 0.95)
+	boss_bar.add_theme_stylebox_override("background", bbg)
 	boss_box.add_child(boss_bar)
 
 	_build_dialogue(root)
+	# round 3 P2b: the boss name + bar sit ABOVE the conversation dim, so they never read dimmed
+	root.move_child(boss_box, -1)
+	_build_enemy_bars(root)
+
+## Round 3 P3: every enemy that has taken damage shows a 64x8 px health bar over its head
+## (red fill on a dark track), drawn on the HUD so its size is fixed in screen pixels. Hidden with the
+## rest of the HUD chrome under talk and menus.
+func _build_enemy_bars(root: Control) -> void:
+	_ebars = Control.new()
+	_ebars.name = "EnemyBars"
+	_ebars.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ebars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ebars.draw.connect(_draw_enemy_bars)
+	root.add_child(_ebars)
+	root.move_child(_ebars, 0)
+
+const _BAR_H := {"lunger": 1.75, "lobber": 2.05, "brute": 2.45, "elite": 2.7, "exploder": 1.35}
+func _draw_enemy_bars() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null: return
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not is_instance_valid(e) or not (e is Node3D) or not e.get("alive"): continue
+		var k := String(e.get("kind"))
+		if k == "boss": continue
+		var hp := float(e.get("hp")); var mx := float(e.get("maxhp"))
+		if mx <= 0.0 or hp >= mx or hp <= 0.0: continue
+		var top: Vector3 = (e as Node3D).global_position + Vector3(0, float(_BAR_H.get(k, 1.9)), 0)
+		if cam.is_position_behind(top): continue
+		var p := cam.unproject_position(top)
+		var r := Rect2(p.x - 32.0, p.y - 4.0, 64.0, 8.0)
+		_ebars.draw_rect(r.grow(1.0), Color(0, 0, 0, 0.9))
+		_ebars.draw_rect(r, Color(0.16, 0.05, 0.05, 0.95))
+		_ebars.draw_rect(Rect2(r.position, Vector2(64.0 * clampf(hp / mx, 0.0, 1.0), 8.0)), Color(0.92, 0.16, 0.10))
+
+func _process(_dt: float) -> void:
+	if _ebars and _ebars.is_visible_in_tree(): _ebars.queue_redraw()
 
 func _build_dialogue(root: Control) -> void:
 	# Hades-style conversation: the scene dims from the bottom, the speaker's full-height
@@ -449,6 +492,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	dlg_box.visible = true
 	_hud_chrome(false)
+	if boss_box: boss_box.position.x = 900.0   # right of the full-height portrait (x 10-850)
 	dlg_who.text = who.to_upper() if who.length() <= 10 else who
 	dlg_title.text = sp.title
 	dlg_title.visible = sp.title != ""
@@ -466,6 +510,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
+	if boss_box: boss_box.position.x = 510.0
 	_hud_chrome(true)
 
 ## Everything on the HUD layer except the conversation itself (HP, plea, boons, currencies).
@@ -495,6 +540,15 @@ func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContain
 	var talking := dlg_box != null and dlg_box.visible and name_id in ["fate", "surface"]
 	if name_id in ["ending", "runover"]:
 		hide_dialogue()
+	# round 3 P2c: no damage numbers left floating behind a menu
+	for d in get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+	# round 3 P2d: a choice someone asks you sits RIGHT of their portrait (x >= 860) and carries their line
+	# itself, so the talk card is hidden while it is open (one layer, nothing overlaps the portrait)
+	if talking:
+		width = 980.0
+		if dlg_card: dlg_card.visible = false
+		if dlg_plate: dlg_plate.visible = false
+	_btn_w = width - 70.0
 	# iter-01 eval MUST 1: one layer at a time — no HUD chrome or room title under any modal
 	_hud_chrome(false)
 	if room_lbl: room_lbl.visible = false
@@ -516,10 +570,15 @@ func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContain
 	v.add_child(h)
 	var rule := ColorRect.new(); rule.color = Color(GOLD, 0.6); rule.custom_minimum_size = Vector2(0, 2)
 	v.add_child(rule)
+	if talking and String(_last_line.get("text", "")) != "":
+		var sp: Dictionary = SPEAKERS.get(String(_last_line.who), {"col": GOLD})
+		var who_l := _lbl(String(_last_line.who).to_upper(), FONT_HEAD, 30, Color(sp.col).lightened(0.35), 5)
+		v.add_child(who_l)
+		_para(v, String(_last_line.text), BONE, 27)
 	# centre on the 1920x1080 canvas once the content has a size
 	if talking:
-		pc.resized.connect(func(): pc.position = Vector2((1920 - pc.size.x) * 0.5 + 140, max(70.0, 700.0 - pc.size.y)))
-		pc.position = Vector2((1920 - width) * 0.5 + 140, 300)
+		pc.resized.connect(func(): pc.position = Vector2(880.0, clampf((1080.0 - pc.size.y) * 0.5, 60.0, 600.0)))
+		pc.position = Vector2(880.0, 300)
 	else:
 		pc.resized.connect(func(): pc.position = (Vector2(1920, 1080) - pc.size) * 0.5)
 		pc.position = Vector2((1920 - width) * 0.5, 250)
@@ -531,6 +590,8 @@ func _close_modal() -> void:
 	modal = null
 	_dim = null
 	_modal_name = ""
+	if dlg_card: dlg_card.visible = true
+	if dlg_plate: dlg_plate.visible = true
 	if hud_root: hud_root.visible = true
 	if room_lbl: room_lbl.visible = true
 	if not (dlg_box and dlg_box.visible): _hud_chrome(true)
@@ -540,7 +601,7 @@ func _btn(parent: Node, text: String, cb: Callable) -> Button:
 	b.add_theme_font_size_override("font_size", 26)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(1030, 60)
+	b.custom_minimum_size = Vector2(_btn_w, 60)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
@@ -753,7 +814,7 @@ func _focus_first(v: Node) -> void:
 
 func _para(v: Node, text: String, col := BONE, size := 27) -> Label:
 	var d := _lbl(text, FONT_BODY, size, col, 4)
-	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(1030, 0)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(_btn_w, 0)
 	v.add_child(d)
 	return d
 
@@ -787,7 +848,14 @@ func show_surface(run) -> void:
 	_para(v, "What will you do?", GOLD)
 	_btn(v, "Let Hades die — walk out", func(): _close_modal(); run.surface_choice("let"))
 	_btn(v, "Take his place at the wheel", func(): _close_modal(); run.surface_choice("take"))
-	_btn(v, "Break the bargain", func(): _close_modal(); run.surface_choice("break"))
+	var brk := _btn(v, "Break the bargain", func(): _close_modal(); run.surface_choice("break"))
+	# round 3 P2d (QA S2): below 3 gods "break" fell through to ending A; now it is greyed out with the reason
+	var n := Game.gods_count()
+	if n < 3:
+		brk.disabled = true
+		brk.focus_mode = Control.FOCUS_NONE
+		var hint := _lbl("needs the favour of 3 gods (you have %d)" % n, FONT_BODY, 28, Color(BONE, 0.85), 4)
+		v.add_child(hint)
 	_focus_first(v)
 
 func show_ending(e: Dictionary, stats: Dictionary) -> void:
@@ -806,7 +874,7 @@ func show_run_over(cause: String, stats: Dictionary, run) -> void:
 func _stats_label(s: Dictionary) -> Label:
 	var mins := int(s.time) / 60; var secs := int(s.time) % 60
 	var l := _lbl("Rooms cleared: %d     Time: %d:%02d\nShards earned: %d (kept)     Embers: %d\nFavoured god: %s\nNext unlock: %s" % [
-		s.rooms, mins, secs, s.shards, s.embers, String(s.fav).capitalize(), s.next_unlock], FONT_BODY, 27, BONE, 4)
+		s.rooms, mins, secs, s.shards, s.embers, (String(s.fav).capitalize() if String(s.fav) != "" else "none yet"), s.next_unlock], FONT_BODY, 27, BONE, 4)
 	l.add_theme_constant_override("line_spacing", 6)
 	return l
 

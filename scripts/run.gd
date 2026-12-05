@@ -99,6 +99,7 @@ func _rand_pos() -> Vector3:
 # ---------- combat ----------
 func _start_combat(types: Array) -> void:
 	awaiting = ""
+	_set_exit(false)
 	var extra := Game.enemies_extra
 	var list := types.duplicate()
 	for i in extra: list.append("lunger")
@@ -132,7 +133,23 @@ func _check_clear() -> void:
 	else:
 		_watch_clear()
 
+## Round 3 P3: the exit gate is a dim ember while enemies stand, and flares up (veil emission 3.2,
+## light 4.5) the moment the room is clear, like a Hades door lighting its reward.
+func _set_exit(open: bool) -> void:
+	for v in get_tree().get_nodes_in_group("exit_veil"):
+		var mi := v as MeshInstance3D
+		if mi == null: continue
+		var m := mi.material_override as StandardMaterial3D
+		if m == null: continue
+		var g: Color = mi.get_meta("glow", Color(1.0, 0.7, 0.35))
+		m.albedo_color = g.lightened(0.45) if open else g * 0.22
+		m.emission = g.lightened(0.3) if open else g * 0.25
+		m.emission_energy_multiplier = 3.2 if open else 0.3
+	for l in get_tree().get_nodes_in_group("exit_light"):
+		(l as OmniLight3D).light_energy = 4.5 if open else 0.5
+
 func _room_cleared() -> void:
+	_set_exit(true)
 	Game.rooms_cleared += 1
 	Save.bump("rooms_lifetime", 1)
 	Audio.play("clear")

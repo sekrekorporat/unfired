@@ -390,10 +390,13 @@ static func _gate(B: Dictionary, m: Material, trim: Material) -> Node3D:
 	n.add_child(Clay._mi(Clay._cyl(0.0, 1.2, 0.9, 3), trim, Vector3(0, 5.1, 0), Vector3(1.6, 1, 0.5)))
 	# glowing doorway veil
 	var veil := Clay._mi(Clay._box(Vector3(2.5, 4.0, 0.1)), Clay.glow(B.glow * 0.8, 1.6), Vector3(0, 2.0, -0.3))
+	veil.add_to_group("exit_veil")   # round 3 P3: RunController dims it in a fight and lights it when the room is clear
+	veil.set_meta("glow", B.glow)
 	n.add_child(veil)
 	n.add_child(Clay._mi(Clay._sph(0.32), Clay.glow(Color(1.0, 0.9, 0.6), 4.0), Vector3(0, 4.4, 0.55)))
 	var l := OmniLight3D.new(); l.light_color = B.glow; l.light_energy = 2.0; l.omni_range = 6
 	l.position = Vector3(0, 2.0, 1.2)
+	l.add_to_group("exit_light")
 	n.add_child(l)
 	return n
 
