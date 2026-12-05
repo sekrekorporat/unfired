@@ -336,8 +336,8 @@ func _build_hud() -> void:
 
 	# --- left edge: boon diamonds (one per slot) with the boon name next to each ---
 	boon_col = VBoxContainer.new()
-	boon_col.position = Vector2(30, 300)
-	boon_col.add_theme_constant_override("separation", 10)
+	boon_col.position = Vector2(30, 290)
+	boon_col.add_theme_constant_override("separation", 6)   # round 4: 58 px icons; 10 rows still end above the PLEA row (y 966)
 	root.add_child(boon_col)
 	boon_lbl = Label.new(); boon_lbl.visible = false; root.add_child(boon_lbl)
 
