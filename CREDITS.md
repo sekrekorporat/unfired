@@ -4,11 +4,21 @@
 were written/generated for this project. No third-party game's names, characters,
 plot, text, art or music are used.
 
-## Art
-- All 3D meshes are built procedurally in code from primitives (`scripts/clay.gd`):
-  the clay children, the Kilnwarden, rooms and props. No external model packs.
-- Terracotta/glaze look: custom `StandardMaterial3D` with a rim sheen + an
-  inverted-hull outline pass. Warm kiln lighting + drifting embers.
+## Art (v2 art pass)
+- **Character body + animations: Quaternius "Universal Animation Library"** (mannequin rig and
+  its idle/run/attack/roll/hit/death/spell clips), **CC0 1.0** (public domain) —
+  https://quaternius.com · https://quaternius.itch.io/universal-animation-library
+  File: `art/chars/mannequin.glb`. Every character (the clay child, lunger, lobber, cone brute,
+  elite, Ananke, the Kilnwarden) is this one body, re-proportioned and dressed in our own
+  procedural clay armour, pots, weapons, crowns and glazes (`scripts/rig.gd`).
+- The swell exploder (`scripts/pot.gd`), all rooms, the hub, props, floors, abyss, weather and
+  telegraph VFX (`scripts/env.gd`, `scripts/fx.gd`, `scripts/clay.gd`) are built procedurally in
+  code with our own shaders. No external model packs or textures.
+- Look: toon-shaded `StandardMaterial3D` with triplanar mottling, rim light and an inverted-hull
+  ink outline. Style reference: the *ideas* in Hades' art direction (see `docs/research_art.md`);
+  no Supergiant assets, names or text are used.
+- **Fonts:** Marcellus (Brian J. Bonislawsky) and Cinzel (Natanael Gama), both **SIL Open Font
+  License 1.1** — `art/fonts/` (licence texts included).
 
 ## Audio
 - All sound effects and the ambient music loops are **procedurally synthesised**

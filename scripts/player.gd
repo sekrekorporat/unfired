@@ -77,6 +77,7 @@ func _physics_process(delta: float) -> void:
 
 	# ---- aim / facing ----
 	var mv := Vector3(Input.get_axis("move_left","move_right"), 0, Input.get_axis("move_up","move_down"))
+	mv = mv.rotated(Vector3.UP, deg_to_rad(45.0))
 	if mv.length() > 1.0: mv = mv.normalized()
 	move_dir = mv
 	var aim := _aim_dir()
@@ -175,6 +176,7 @@ func _try_dash() -> bool:
 			invuln = max(invuln, DASH_TIME + 0.02)   # full i-frames
 			attack_lock = 0.0                         # dash-cancel
 			Audio.play("dash")
+			_anim("dash", 1.4)
 			_dash_trail()
 			return true
 	return false
@@ -195,6 +197,7 @@ func _attack() -> void:
 	base = Game.damage(base)
 	var heavy := combo_step == 3
 	_swing_fx(1.7)
+	_anim(["attack","attack2","attack3"][combo_step - 1], 2.0)
 	Audio.play("hit", 1.0 + combo_step*0.05)
 	_hit_arc(global_position, face, 1.9, deg_to_rad(120), base, heavy, "attack")
 
@@ -203,18 +206,21 @@ func _dash_strike() -> void:
 	attack_lock = 0.18
 	var base := Game.damage(18.0)
 	_swing_fx(2.0)
+	_anim("attack3", 2.2)
 	_hit_arc(global_position, face, 2.1, deg_to_rad(130), base, true, "attack")
 
 func _special() -> void:
 	special_cd = 0.9
 	attack_lock = 0.3
 	_swing_fx(2.4)
+	_anim("attack3", 1.8)
 	Audio.play("special")
 	Juice.shake(0.04, 0.12)
 	var base := Game.damage(18.0)
 	_hit_arc(global_position, face, 2.4, PI, base, true, "special")
 
 func _cast() -> void:
+	_anim("cast", 1.8)
 	if shards_held <= 0:
 		_reclaim_nearest(); return
 	cast_cd = 0.25
@@ -335,6 +341,7 @@ func hurt(dmg: float, from: Vector3) -> void:
 	var dead := Game.hurt(dmg)
 	invuln = 0.5
 	_flash_white()
+	_anim("hit", 1.0)
 	Juice.shake(0.08, 0.18)
 	Audio.play("hurt")
 	if dead:
@@ -345,9 +352,13 @@ func _has_passive(id: String) -> bool:
 		if p.id == id: return true
 	return false
 
+func _anim(a: String, spd := 1.0) -> void:
+	if model and model.has_method("act"): model.act(a, spd)
+
 func _die() -> void:
 	alive = false
 	velocity = Vector3.ZERO
+	if model and model.has_method("die"): model.die()
 	get_tree().call_group("run", "on_player_death")
 
 func _flash_white() -> void:
@@ -356,13 +367,7 @@ func _flash_white() -> void:
 	get_tree().create_timer(0.08).timeout.connect(func(): if is_instance_valid(model): _set_flash(model, 0.0))
 
 func _set_flash(n: Node, v: float) -> void:
-	for c in n.get_children():
-		if c is MeshInstance3D and c.material_override is StandardMaterial3D:
-			var m: StandardMaterial3D = c.material_override
-			m.emission_enabled = v > 0.5
-			m.emission = Color(1,1,1)
-			m.emission_energy_multiplier = 2.0 * v
-		_set_flash(c, v)
+	Clay.flash(n, Color(1,1,1), 2.0 * v if v > 0.5 else 0.0)
 
 func _swing_fx(r: float) -> void:
 	if not _swing: return

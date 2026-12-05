@@ -133,6 +133,8 @@ func _strike() -> void:
 	state = "cd"
 	_tele.visible = false
 	cd = {"lunger":1.1,"lobber":1.4,"brute":1.6,"exploder":0.0,"elite":1.8}.get(kind, 1.2)
+	if model and model.has_method("act"):
+		model.act({"lunger":"lunge","lobber":"throw","brute":"slam","elite":"slam"}.get(kind, "attack"), 1.6)
 	match kind:
 		"lunger":
 			# lunge dash toward player; contact damage during a short window
@@ -216,7 +218,7 @@ func _show_telegraph() -> void:
 			var cyl := CylinderMesh.new(); cyl.top_radius=2.6; cyl.bottom_radius=2.6; cyl.height=0.05
 			mesh = cyl
 	_tele.mesh = mesh
-	_tele.material_override = m
+	_tele.material_override = FX.tele_mat(Color(1.0, 0.22, 0.08) if kind != "elite" else Color(0.8, 0.3, 1.0))
 	_tele.visible = true
 
 # ---------- status ----------
@@ -268,9 +270,7 @@ func _update_tint() -> void:
 	elif rime > 0: tint = Color(0.8,0.9,1.0)
 	elif scorch_t > 0.0: tint = Color(1.0,0.7,0.5)
 	elif rooted_t > 0.0: tint = Color(0.7,1.0,0.7)
-	for c in model.get_children():
-		if c is MeshInstance3D and c.material_override is StandardMaterial3D:
-			(c.material_override as StandardMaterial3D).albedo_color = (c.material_override as StandardMaterial3D).albedo_color.lerp(tint, 0.0)
+	pass  # status tint shown by particles/flash in v2
 
 # ---------- damage ----------
 func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node) -> void:
@@ -292,6 +292,8 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 	if not frozen:
 		global_position += dir * (0.5 if heavy else 0.25)
 	_flash(Color(1,1,1), 0.06)
+	if model and model.has_method("busy") and not model.busy() and state != "wind":
+		model.act("hit", 1.3)
 	if shatter:
 		_shatter(source)
 	if hp <= 0.0 and alive:
@@ -338,8 +340,13 @@ func _die(source: Node) -> void:
 	_drop_loot()
 	Game.add_plea(4.0)
 	remove_from_group("enemy")
+	if model and model.has_method("die"): model.die()
+	velocity = Vector3.ZERO
+	_tele.visible = false
+	FX.burst(get_parent(), global_position + Vector3(0, 0.6, 0), Color(0.75, 0.4, 0.25), 18)
 	var tw := create_tween()
-	tw.tween_property(self, "scale", Vector3(1.2,0.1,1.2), 0.12)
+	tw.tween_interval(0.35)
+	tw.tween_property(self, "scale", Vector3(1.15,0.05,1.15), 0.2)
 	tw.tween_callback(queue_free)
 
 func _drop_loot() -> void:
@@ -358,14 +365,9 @@ func _has_passive(id: String) -> bool:
 
 func _flash(c: Color, _t: float) -> void:
 	if not model: return
-	for ch in model.get_children():
-		if ch is MeshInstance3D and ch.material_override is StandardMaterial3D:
-			var m: StandardMaterial3D = ch.material_override
-			m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = 1.5
+	Clay.flash(model, c, 1.5)
 	get_tree().create_timer(0.08).timeout.connect(func(): _clear_flash())
 
 func _clear_flash() -> void:
 	if not model: return
-	for ch in model.get_children():
-		if ch is MeshInstance3D and ch.material_override is StandardMaterial3D:
-			(ch.material_override as StandardMaterial3D).emission_energy_multiplier = 0.0
+	Clay.flash(model, Color.BLACK, 0.0)

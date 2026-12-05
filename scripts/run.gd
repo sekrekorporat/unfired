@@ -83,20 +83,10 @@ func _clear_room() -> void:
 			if is_instance_valid(n): n.queue_free()
 
 func _build_room(type: String) -> void:
-	var floor := Clay.room_floor(ROOM)
-	world.add_child(floor); _room_nodes.append(floor)
 	var h := ROOM * 0.5
-	for seg in [
-		[Vector3(0,0,-h), 0.0], [Vector3(0,0,h), 0.0],
-		[Vector3(-h,0,0), PI/2], [Vector3(h,0,0), PI/2]]:
-		var w := Clay.wall_seg(ROOM, seg[0], seg[1])
-		world.add_child(w); _room_nodes.append(w)
-	# kiln glow prop in boss/heat rooms
-	if type == "boss":
-		var kiln := OmniLight3D.new()
-		kiln.light_color = Color(1.0, 0.5, 0.2); kiln.light_energy = 3.0; kiln.omni_range = 22
-		kiln.position = Vector3(0, 4, -6)
-		world.add_child(kiln); _room_nodes.append(kiln)
+	var biome: String = Env.biome_for(idx, type)
+	for n in Env.build(world, type, biome, ROOM, idx * 7 + randi() % 1000):
+		_room_nodes.append(n)
 	if player:
 		player.global_position = Vector3(0, 0, h - 2.0)
 

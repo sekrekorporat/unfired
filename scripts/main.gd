@@ -2,8 +2,9 @@ extends Node3D
 ## Main — screen manager, fixed ~50° follow camera, kiln environment + drifting embers,
 ## pause input. In group "main". Owns the UI layer and swaps the hub/run worlds.
 
-const CAM_PITCH := -50.0
-const CAM_OFF := Vector3(0, 12.3, 10.3)
+const CAM_PITCH := -52.0
+const CAM_YAW := 45.0
+const CAM_OFF := Vector3(0, 11.8, 9.2)
 const CAM_LERP := 8.0
 
 var cam: Camera3D
@@ -13,12 +14,26 @@ var hub = null
 var run = null
 var focus: Node3D = null
 var screen := "title"
+var _env: Environment
+var _sun: DirectionalLight3D
+
+func cam_offset() -> Vector3:
+	return CAM_OFF.rotated(Vector3.UP, deg_to_rad(CAM_YAW))
+
+## Called by Env.build(): per-biome sky/ambient/fog/sun.
+func apply_biome(b: Dictionary) -> void:
+	if _env == null: return
+	_env.background_color = b.fog * 0.35
+	_env.ambient_light_color = b.amb
+	_env.ambient_light_energy = 0.5
+	_env.fog_light_color = b.fog
+	_env.fog_density = 0.012
+	_sun.light_color = b.sun
 
 func _ready() -> void:
 	add_to_group("main")
 	_build_env()
 	_build_camera()
-	_build_embers()
 	world = Node3D.new(); world.name = "World"; add_child(world)
 	ui = preload("res://scripts/ui.gd").new()
 	add_child(ui)
@@ -43,20 +58,29 @@ func _build_env() -> void:
 	env.fog_light_color = Color(0.35, 0.15, 0.08)
 	env.fog_density = 0.015
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.08
+	env.glow_hdr_threshold = 1.0
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.0
+	env.adjustment_contrast = 1.06
 	we.environment = env
 	add_child(we)
+	_env = env
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.light_color = Color(1.0, 0.7, 0.45)
-	sun.light_energy = 1.1
-	sun.rotation_degrees = Vector3(-55, -40, 0)
+	sun.light_energy = 0.95
+	sun.rotation_degrees = Vector3(-58, 20, 0)
 	sun.shadow_enabled = true
 	add_child(sun)
 
 func _build_camera() -> void:
 	cam = Camera3D.new()
-	cam.rotation_degrees = Vector3(CAM_PITCH, 0, 0)
-	cam.position = CAM_OFF
-	cam.fov = 48
+	cam.rotation_degrees = Vector3(CAM_PITCH, CAM_YAW, 0)
+	cam.position = cam_offset()
+	cam.fov = 42
 	add_child(cam)
 	cam.current = true
 
@@ -86,7 +110,11 @@ func _build_embers() -> void:
 
 func _process(dt: float) -> void:
 	if focus and is_instance_valid(focus):
-		var want := focus.global_position + CAM_OFF
+		var fp := focus.global_position
+		# soft framing: during the boss fight lean the camera toward the Kilnwarden
+		if run != null and is_instance_valid(run) and "boss" in run and run.boss != null and is_instance_valid(run.boss):
+			fp = fp.lerp(run.boss.global_position, 0.38)
+		var want := fp + cam_offset()
 		cam.global_position = cam.global_position.lerp(want, clamp(dt*CAM_LERP, 0, 1))
 
 func _unhandled_input(e: InputEvent) -> void:

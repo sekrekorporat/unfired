@@ -1,0 +1,296 @@
+class_name ClayRig
+extends Node3D
+## ClayRig — an animated clay figure. Body = the CC0 Quaternius "Universal Animation Library"
+## mannequin (skinned, 40+ mocap-style clips), re-shaded as toon clay with an ink outline and
+## dressed per archetype with sculpted props (helms, weapons, pots, kiln parts) on bone
+## attachments. Locomotion (idle/run) follows the parent body's velocity automatically;
+## one-shots (attack, dash, hit, cast) are triggered by gameplay code via act().
+
+const MANNEQUIN := preload("res://art/chars/mannequin.glb")
+const LOOPS := ["Idle", "Jog_Fwd", "Sprint", "Walk", "Sword_Idle", "Sitting_Idle", "Idle_Talking", "Spell_Simple_Idle", "Crouch_Idle", "Walk_Formal", "Idle_Torch", "Fixing_Kneeling"]
+
+var kind := ""
+var ap: AnimationPlayer
+var skel: Skeleton3D
+var body_mesh: MeshInstance3D
+var body_mat: StandardMaterial3D
+var loco_idle := "Idle"
+var loco_run := "Jog_Fwd"
+var run_speed := 1.0
+var _busy_until := 0.0
+var _cur := ""
+var dead := false
+var glows: Array = []        # emissive parts (phase / wind-up pulses)
+
+func build(k: String) -> void:
+	kind = k
+	var inst := MANNEQUIN.instantiate()
+	add_child(inst)
+	ap = inst.find_children("*", "AnimationPlayer", true, false)[0]
+	skel = inst.find_children("*", "Skeleton3D", true, false)[0]
+	body_mesh = inst.find_children("*", "MeshInstance3D", true, false)[0]
+	for a in LOOPS:
+		if ap.has_animation(a):
+			ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	match k:
+		"player": _dress_player()
+		"lunger": _dress_lunger()
+		"lobber": _dress_lobber()
+		"brute": _dress_brute()
+		"elite": _dress_elite()
+		"boss": _dress_boss()
+		"ananke": _dress_ananke()
+		_: _skin(Clay.TERRACOTTA, 0.5)
+	_play(loco_idle, 0.0)
+	ap.seek(randf() * 0.8, true)
+
+func _skin(c: Color, rim := 0.5, out_w := 0.012) -> void:
+	body_mat = Clay.mat(c, rim, true, out_w)
+	body_mesh.material_override = body_mat
+
+# --- attach helpers -------------------------------------------------------
+func _skel_to_rig() -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var n: Node = skel
+	while n != null and n != self:
+		if n is Node3D: t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t
+
+## Attach `node` to `bone`; `off` is the position in rig space (mannequin units, ~1.83 tall,
+## +Z forward) relative to the bone's rest position; the node keeps rig-space orientation
+## `rot_deg` at rest and then follows the bone.
+func attach(bone: String, node: Node3D, off := Vector3.ZERO, rot_deg := Vector3.ZERO) -> Node3D:
+	var bi := skel.find_bone(bone)
+	if bi < 0: add_child(node); return node
+	var ba := BoneAttachment3D.new()
+	ba.bone_name = bone
+	skel.add_child(ba)
+	var rest := skel.get_bone_global_rest(bi)
+	var s2r := _skel_to_rig()
+	var bone_rig := s2r * rest
+	var want := Transform3D(Basis.from_euler(rot_deg * PI / 180.0), bone_rig.origin + off)
+	var holder := Node3D.new()
+	holder.transform = bone_rig.affine_inverse() * want
+	ba.add_child(holder)
+	holder.add_child(node)
+	return node
+
+func _part(mesh: Mesh, m: Material, pos := Vector3.ZERO, scl := Vector3.ONE, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := Clay._mi(mesh, m, pos, scl)
+	mi.rotation_degrees = rot
+	return mi
+
+func _glow_part(mesh: Mesh, c: Color, e := 3.0, pos := Vector3.ZERO, scl := Vector3.ONE, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := _part(mesh, Clay.glow(c, e), pos, scl, rot)
+	glows.append(mi)
+	return mi
+
+# --- archetypes -------------------------------------------------------------
+func _dress_player() -> void:
+	# The clay child: pale unfired clay, teal glaze sash, an ember heart and ember crown.
+	scale = Vector3.ONE * 0.86
+	_skin(Color(0.82, 0.66, 0.52), 0.7)
+	var glaze := Clay.mat(Color(0.16, 0.52, 0.56), 0.8)
+	var dark := Clay.mat(Color(0.12, 0.10, 0.12), 0.6)
+	# sash across the chest + belt
+	attach("spine_02", _part(Clay._box(Vector3(0.5, 0.09, 0.30)), glaze, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, 32)), Vector3(0, 0.02, 0.0))
+	attach("pelvis", _part(Clay._cyl(0.2, 0.22, 0.12), glaze), Vector3(0, 0.06, 0))
+	# short clay skirt (chiton) – lathe
+	attach("pelvis", Clay.pot([Vector2(0.0,0.1), Vector2(0.2,0.1), Vector2(0.25,-0.1), Vector2(0.3,-0.3), Vector2(0.0,-0.3)], glaze), Vector3(0, 0.0, 0))
+	# ember heart (kiln-crack in the chest)
+	attach("spine_03", _glow_part(Clay._sph(0.06), Color(1.0, 0.55, 0.15), 4.0), Vector3(0.0, -0.02, 0.13))
+	# ember crown: 5 flame-tongues
+	for i in 5:
+		var a := -0.9 + i * 0.45
+		var flame := _glow_part(Clay._cyl(0.0, 0.035, 0.16, 6), Color(1.0, 0.45 + 0.1 * (i % 2), 0.12), 3.5)
+		attach("Head", flame, Vector3(sin(a) * 0.1, 0.2, -cos(a) * 0.02 + 0.02), Vector3(-15 + abs(a) * 10, 0, -a * 25))
+	# shard blade (dark glazed obsidian with a glowing edge)
+	var blade := Node3D.new()
+	blade.add_child(_part(Clay._box(Vector3(0.05, 0.05, 0.22)), dark, Vector3(0, 0, 0.0)))
+	blade.add_child(_part(Clay._box(Vector3(0.18, 0.04, 0.05)), glaze, Vector3(0, 0, 0.1)))
+	blade.add_child(_part(Clay._cyl(0.0, 0.07, 0.85, 4), dark, Vector3(0, 0, 0.55), Vector3(1, 1, 0.35), Vector3(90, 0, 0)))
+	blade.add_child(_glow_part(Clay._cyl(0.0, 0.03, 0.8, 4), Color(0.4, 0.95, 1.0), 2.2, Vector3(0, 0.0, 0.56), Vector3(1, 1, 1.3), Vector3(90, 0, 0)))
+	attach("hand_r", blade, Vector3(0.0, 0.0, 0.02))
+	loco_idle = "Sword_Idle"; loco_run = "Jog_Fwd"; run_speed = 1.25
+
+func _dress_lunger() -> void:
+	scale = Vector3(0.66, 0.78, 0.66)
+	_skin(Color(0.22, 0.13, 0.12), 0.8)
+	var m := Clay.mat(Color(0.42, 0.13, 0.12), 0.5)
+	var bonec := Clay.mat(Color(0.86, 0.78, 0.64), 0.5)
+	# crested spike helm
+	attach("Head", _part(Clay._cyl(0.0, 0.16, 0.42, 8), m), Vector3(0, 0.2, -0.02), Vector3(-20, 0, 0))
+	for i in 3:
+		attach("Head", _part(Clay._cyl(0.0, 0.04, 0.2, 5), bonec), Vector3(0, 0.17 - i * 0.06, -0.12 - i * 0.04), Vector3(-70, 0, 0))
+	# glowing eye slit
+	attach("Head", _glow_part(Clay._box(Vector3(0.16, 0.025, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0, 0.07, 0.12))
+	# spear
+	var spear := Node3D.new()
+	spear.add_child(_part(Clay._cyl(0.02, 0.02, 1.5, 6), m, Vector3(0, 0, 0.25), Vector3.ONE, Vector3(90, 0, 0)))
+	spear.add_child(_part(Clay._cyl(0.0, 0.07, 0.32, 4), bonec, Vector3(0, 0, 1.12), Vector3.ONE, Vector3(90, 0, 0)))
+	attach("hand_r", spear, Vector3(0, 0, 0))
+	loco_idle = "Crouch_Idle"; loco_run = "Sprint"; run_speed = 1.1
+
+func _dress_lobber() -> void:
+	scale = Vector3(0.8, 0.72, 0.8)
+	_skin(Color(0.70, 0.45, 0.22), 0.5)
+	var m := Clay.mat(Color(0.56, 0.33, 0.16), 0.55)
+	var band := Clay.mat(Color(0.12, 0.08, 0.06), 0.4)
+	# jar-head (pot worn as a helm) with a dark painted band
+	attach("Head", Clay.pot(Clay.BELLY, m, Vector3(0.36, 0.36, 0.36)), Vector3(0, -0.06, 0))
+	attach("Head", _part(Clay._cyl(0.185, 0.185, 0.04, 16), band), Vector3(0, 0.15, 0))
+	attach("Head", _glow_part(Clay._sph(0.035), Color(1.0, 0.7, 0.2), 4.0), Vector3(-0.06, 0.1, 0.17))
+	attach("Head", _glow_part(Clay._sph(0.035), Color(1.0, 0.7, 0.2), 4.0), Vector3(0.06, 0.1, 0.17))
+	# amphora of molten slip on its back
+	attach("spine_03", Clay.pot(Clay.AMPHORA, m, Vector3(0.6, 0.6, 0.6)), Vector3(0, -0.35, -0.3), Vector3(-15, 0, 0))
+	attach("spine_03", _glow_part(Clay._cyl(0.06, 0.06, 0.02, 10), Color(1.0, 0.5, 0.1), 3.0), Vector3(0, 0.36, -0.42))
+	# held pot to throw
+	attach("hand_r", Clay.pot(Clay.BELLY, m, Vector3(0.22, 0.22, 0.22)), Vector3(0, -0.05, 0.08))
+	loco_idle = "Spell_Simple_Idle"; loco_run = "Walk"; run_speed = 1.3
+
+func _dress_brute() -> void:
+	scale = Vector3(1.2, 1.0, 1.15)
+	_skin(Color(0.48, 0.21, 0.15), 0.45, 0.016)
+	var m := Clay.mat(Color(0.32, 0.15, 0.12), 0.45, true, 0.02)
+	var stone := Clay.mat(Color(0.30, 0.27, 0.27), 0.4, true, 0.02)
+	# pauldrons
+	attach("clavicle_l", _part(Clay._sph(0.2), m, Vector3.ZERO, Vector3(1.1, 0.7, 1.1)), Vector3(0.1, 0.08, 0))
+	attach("clavicle_r", _part(Clay._sph(0.2), m, Vector3.ZERO, Vector3(1.1, 0.7, 1.1)), Vector3(-0.1, 0.08, 0))
+	# horned helm
+	attach("Head", _part(Clay._sph(0.16), m, Vector3.ZERO, Vector3(1.05, 0.9, 1.05)), Vector3(0, 0.07, 0))
+	attach("Head", _part(Clay._cyl(0.0, 0.06, 0.35, 6), stone, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, 60)), Vector3(0.22, 0.17, 0))
+	attach("Head", _part(Clay._cyl(0.0, 0.06, 0.35, 6), stone, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, -60)), Vector3(-0.22, 0.17, 0))
+	attach("Head", _glow_part(Clay._box(Vector3(0.2, 0.03, 0.02)), Color(1.0, 0.3, 0.08), 3.0), Vector3(0, 0.06, 0.16))
+	# kiln-brick maul
+	var maul := Node3D.new()
+	maul.add_child(_part(Clay._cyl(0.035, 0.035, 1.0, 6), m, Vector3(0, 0, 0.3), Vector3.ONE, Vector3(90, 0, 0)))
+	maul.add_child(_part(Clay._box(Vector3(0.34, 0.3, 0.44)), stone, Vector3(0, 0, 0.82)))
+	maul.add_child(_glow_part(Clay._box(Vector3(0.36, 0.04, 0.3)), Color(1.0, 0.4, 0.1), 2.0, Vector3(0, 0, 0.82)))
+	attach("hand_r", maul, Vector3(0, 0, 0))
+	loco_idle = "Sword_Idle"; loco_run = "Walk"; run_speed = 1.4
+
+func _dress_elite() -> void:
+	scale = Vector3(1.25, 1.08, 1.2)
+	_skin(Color(0.24, 0.15, 0.30), 0.7, 0.016)
+	var shell := Clay.mat(Color(0.16, 0.10, 0.22), 0.8, true, 0.02)
+	var gold := Clay.mat(Color(0.9, 0.68, 0.28), 0.9, true, 0.012)
+	attach("clavicle_l", _part(Clay._sph(0.22), shell, Vector3.ZERO, Vector3(1.2, 0.75, 1.2)), Vector3(0.1, 0.1, 0))
+	attach("clavicle_r", _part(Clay._sph(0.22), shell, Vector3.ZERO, Vector3(1.2, 0.75, 1.2)), Vector3(-0.1, 0.1, 0))
+	attach("spine_03", _part(Clay._box(Vector3(0.5, 0.06, 0.34)), gold), Vector3(0, 0.05, 0.0))
+	# crown of fired spikes
+	for i in 5:
+		var a := -0.8 + i * 0.4
+		attach("Head", _part(Clay._cyl(0.0, 0.04, 0.22, 5), gold), Vector3(sin(a) * 0.12, 0.2, cos(a) * 0.03), Vector3(0, 0, -a * 30))
+	attach("Head", _glow_part(Clay._box(Vector3(0.2, 0.03, 0.02)), Color(0.75, 0.4, 1.0), 3.5), Vector3(0, 0.06, 0.16))
+	# shield + glaive
+	attach("lowerarm_l", _part(Clay._cyl(0.32, 0.32, 0.06, 12), shell, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, 90)), Vector3(0.12, 0, 0.1))
+	attach("lowerarm_l", _glow_part(Clay._cyl(0.1, 0.1, 0.07, 10), Color(0.75, 0.4, 1.0), 2.5, Vector3.ZERO, Vector3.ONE, Vector3(0, 0, 90)), Vector3(0.13, 0, 0.1))
+	var gl := Node3D.new()
+	gl.add_child(_part(Clay._cyl(0.03, 0.03, 1.4, 6), shell, Vector3(0, 0, 0.3), Vector3.ONE, Vector3(90, 0, 0)))
+	gl.add_child(_part(Clay._cyl(0.0, 0.12, 0.5, 4), gold, Vector3(0, 0, 1.2), Vector3(1, 1, 0.3), Vector3(90, 0, 0)))
+	attach("hand_r", gl)
+	loco_idle = "Sword_Idle"; loco_run = "Walk"; run_speed = 1.3
+
+func _dress_boss() -> void:
+	# The Kilnwarden: a towering basalt-clay warden with a live kiln for a torso.
+	scale = Vector3.ONE * 2.35
+	_skin(Color(0.30, 0.13, 0.10), 0.55, 0.01)
+	var m := Clay.mat(Color(0.22, 0.10, 0.08), 0.5, true, 0.012)
+	var brick := Clay.mat(Color(0.55, 0.24, 0.15), 0.5, true, 0.012)
+	# kiln torso (urn shell) with a glowing firing-mouth
+	attach("spine_02", Clay.pot(Clay.URN, brick, Vector3(0.3, 0.27, 0.27)), Vector3(0, -0.22, 0))
+	attach("spine_02", _glow_part(Clay._sph(0.11), Color(1.0, 0.5, 0.1), 5.0, Vector3.ZERO, Vector3(1.2, 1.0, 0.5)), Vector3(0, 0.06, 0.22))
+	attach("spine_02", _part(Clay._box(Vector3(0.34, 0.04, 0.05)), m), Vector3(0, 0.17, 0.24))
+	# chimney crown
+	for i in 3:
+		var x := (i - 1) * 0.11
+		attach("Head", _part(Clay._cyl(0.045, 0.06, 0.28 - abs(x), 8), brick), Vector3(x, 0.24 - abs(x) * 0.5, -0.02))
+		attach("Head", _glow_part(Clay._cyl(0.035, 0.035, 0.02, 8), Color(1.0, 0.6, 0.15), 4.0), Vector3(x, 0.38 - abs(x) * 1.0, -0.02))
+	# mask face
+	attach("Head", _part(Clay._sph(0.14), brick, Vector3.ZERO, Vector3(1.0, 1.15, 0.55)), Vector3(0, 0.06, 0.08))
+	attach("Head", _glow_part(Clay._box(Vector3(0.05, 0.02, 0.02)), Color(1.0, 0.8, 0.3), 5.0), Vector3(-0.05, 0.08, 0.16))
+	attach("Head", _glow_part(Clay._box(Vector3(0.05, 0.02, 0.02)), Color(1.0, 0.8, 0.3), 5.0), Vector3(0.05, 0.08, 0.16))
+	# great clay gauntlets
+	attach("hand_l", _part(Clay._sph(0.13), m, Vector3.ZERO, Vector3(1.0, 0.9, 1.2)), Vector3(0, -0.03, 0.04))
+	attach("hand_r", _part(Clay._sph(0.13), m, Vector3.ZERO, Vector3(1.0, 0.9, 1.2)), Vector3(0, -0.03, 0.04))
+	attach("lowerarm_l", _glow_part(Clay._box(Vector3(0.2, 0.02, 0.1)), Color(1.0, 0.45, 0.1), 3.0), Vector3(0.1, 0.0, 0.05))
+	attach("lowerarm_r", _glow_part(Clay._box(Vector3(0.2, 0.02, 0.1)), Color(1.0, 0.45, 0.1), 3.0), Vector3(-0.1, 0.0, 0.05))
+	attach("clavicle_l", _part(Clay._sph(0.15), brick, Vector3.ZERO, Vector3(1.3, 0.8, 1.2)), Vector3(0.12, 0.08, 0))
+	attach("clavicle_r", _part(Clay._sph(0.15), brick, Vector3.ZERO, Vector3(1.3, 0.8, 1.2)), Vector3(-0.12, 0.08, 0))
+	loco_idle = "Sword_Idle"; loco_run = "Walk"; run_speed = 0.9
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.5, 0.18); l.light_energy = 2.0; l.omni_range = 5.0
+	attach("spine_02", l, Vector3(0, 0.1, 0.5))
+
+func _dress_ananke() -> void:
+	# Ananke, the Potter: tall robed figure, indigo glaze robe, gold thread, veiled hood.
+	scale = Vector3.ONE * 0.98
+	_skin(Color(0.78, 0.70, 0.60), 0.6)
+	var robe := Clay.mat(Color(0.20, 0.16, 0.36), 0.75)
+	var gold := Clay.mat(Color(0.92, 0.72, 0.32), 0.9)
+	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
+	attach("pelvis", _part(Clay._cyl(0.47, 0.5, 0.05, 20), gold), Vector3(0, -0.9, 0))
+	attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe), Vector3(0, -0.02, -0.03))
+	attach("Head", _glow_part(Clay._cyl(0.2, 0.2, 0.015, 20), Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
+	attach("spine_03", _part(Clay._box(Vector3(0.44, 0.05, 0.3)), gold), Vector3(0, 0.08, 0))
+	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
+
+# --- animation --------------------------------------------------------------
+func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+func _play(a: String, blend := 0.15, spd := 1.0) -> void:
+	if ap == null or not ap.has_animation(a): return
+	if _cur == a and ap.is_playing(): return
+	_cur = a
+	ap.play(a, blend, spd)
+
+## One-shot action. kind: attack/attack2/attack3/dash/hit/cast/throw/slam/sweep/lunge/roar
+func act(what: String, spd := 1.0) -> void:
+	if dead or ap == null: return
+	var a := ""
+	match what:
+		"attack": a = "Sword_Attack"
+		"attack2": a = "Punch_Cross"
+		"attack3": a = "Sword_Attack"; spd *= 0.8
+		"dash": a = "Roll"; spd *= 1.6
+		"hit": a = "Hit_Chest"; spd *= 1.4
+		"cast", "throw": a = "Spell_Simple_Shoot"
+		"slam": a = "Sword_Attack"
+		"sweep": a = "Punch_Cross"
+		"lunge": a = "Punch_Jab"
+		"wind": a = "Spell_Simple_Enter"
+		"roar": a = "Jump"
+		_: a = what
+	if not ap.has_animation(a): return
+	_cur = a
+	ap.play(a, 0.05, spd)
+	ap.seek(0.0, true)
+	_busy_until = _now() + ap.get_animation(a).length / max(0.1, spd) * 0.92
+
+func die() -> void:
+	if dead: return
+	dead = true
+	if ap and ap.has_animation("Death01"):
+		_cur = "Death01"
+		ap.play("Death01", 0.08, 1.5)
+
+func busy() -> bool:
+	return _now() < _busy_until
+
+func _process(_dt: float) -> void:
+	if dead or ap == null: return
+	if busy(): return
+	var p := get_parent()
+	var v := Vector3.ZERO
+	if p is CharacterBody3D: v = (p as CharacterBody3D).velocity
+	if Vector2(v.x, v.z).length() > 0.6:
+		_play(loco_run, 0.15, run_speed)
+	else:
+		_play(loco_idle, 0.2)
+
+func set_glow(mult: float) -> void:
+	for g in glows:
+		if is_instance_valid(g) and g.material_override is StandardMaterial3D:
+			(g.material_override as StandardMaterial3D).emission_energy_multiplier = 3.0 * mult

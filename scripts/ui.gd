@@ -22,9 +22,53 @@ var modal: PanelContainer      # the one active overlay
 var paused := false
 var _modal_name := ""
 
+const GOLD := Color(0.88, 0.66, 0.32)
+const FONT_BODY := preload("res://art/fonts/Marcellus-Regular.ttf")
+const FONT_HEAD := preload("res://art/fonts/Cinzel.ttf")
+
+## v2 look: inked gold-trimmed panels, Marcellus body text, Cinzel headings, outlined labels.
+func _make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font = FONT_BODY
+	th.default_font_size = 19
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.085, 0.045, 0.055, 0.93)
+	panel.border_color = GOLD; panel.set_border_width_all(2)
+	panel.set_corner_radius_all(3)
+	panel.shadow_color = Color(0, 0, 0, 0.55); panel.shadow_size = 10
+	panel.set_content_margin_all(20)
+	th.set_stylebox("panel", "PanelContainer", panel)
+	th.set_stylebox("panel", "Panel", panel)
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		var b := StyleBoxFlat.new()
+		b.bg_color = {"normal": Color(0.17, 0.08, 0.08), "hover": Color(0.42, 0.17, 0.08), "pressed": Color(0.6, 0.28, 0.1), "focus": Color(0.3, 0.12, 0.08), "disabled": Color(0.1, 0.08, 0.08)}[st]
+		b.border_color = GOLD if st != "disabled" else Color(0.35, 0.3, 0.25)
+		b.set_border_width_all(1); b.border_width_bottom = 3
+		b.set_corner_radius_all(2)
+		b.content_margin_left = 16; b.content_margin_right = 16; b.content_margin_top = 7; b.content_margin_bottom = 7
+		if st == "focus": b.draw_center = false; b.border_color = Color(1.0, 0.85, 0.5)
+		th.set_stylebox(st, "Button", b)
+	th.set_color("font_color", "Button", BONE)
+	th.set_color("font_hover_color", "Button", Color(1.0, 0.9, 0.7))
+	th.set_color("font_outline_color", "Button", INK)
+	th.set_constant("outline_size", "Button", 4)
+	th.set_color("font_outline_color", "Label", INK)
+	th.set_constant("outline_size", "Label", 5)
+	th.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0.6))
+	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.06, 0.03, 0.03, 0.9)
+	bg.border_color = Color(0.05, 0.02, 0.02); bg.set_border_width_all(2); bg.set_corner_radius_all(2)
+	var fill := StyleBoxFlat.new(); fill.bg_color = Color(0.82, 0.2, 0.12)
+	fill.border_color = Color(1.0, 0.55, 0.3); fill.border_width_top = 2; fill.set_corner_radius_all(2)
+	th.set_stylebox("background", "ProgressBar", bg)
+	th.set_stylebox("fill", "ProgressBar", fill)
+	th.set_color("font_outline_color", "ProgressBar", INK)
+	th.set_constant("outline_size", "ProgressBar", 4)
+	return th
+
 func _ready() -> void:
 	add_to_group("hud")
 	layer = 10
+	if get_tree() and get_tree().root: get_tree().root.theme = _make_theme()
 	_build_hud()
 	Game.hp_changed.connect(_on_hp)
 	Game.plea_changed.connect(_on_plea)
@@ -51,6 +95,8 @@ func _build_hud() -> void:
 	plea_bar.show_percentage = false
 	plea_bar.custom_minimum_size = Vector2(320, 12)
 	plea_bar.position = Vector2(30, 62)
+	var pf := StyleBoxFlat.new(); pf.bg_color = GOLD; pf.set_corner_radius_all(2)
+	plea_bar.add_theme_stylebox_override("fill", pf)
 	root.add_child(plea_bar)
 
 	curr_lbl = _mklabel(root, Vector2(30, 82), "Shards 0   Embers 0   Obols 0")
@@ -60,7 +106,10 @@ func _build_hud() -> void:
 	room_lbl = _mklabel(root, Vector2(0, 30), "")
 	room_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	room_lbl.position = Vector2(760, 30)
-	room_lbl.add_theme_font_size_override("font_size", 22)
+	room_lbl.add_theme_font_override("font", FONT_HEAD)
+	room_lbl.add_theme_font_size_override("font_size", 24)
+	room_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.58))
+	room_lbl.add_theme_constant_override("outline_size", 7)
 
 	prompt_lbl = _mklabel(root, Vector2(0, 0), "")
 	prompt_lbl.position = Vector2(660, 760)
@@ -87,7 +136,8 @@ func _build_hud() -> void:
 	root.add_child(dlg_box)
 	var dv := VBoxContainer.new(); dlg_box.add_child(dv)
 	dlg_who = Label.new(); dlg_who.add_theme_color_override("font_color", WARM)
-	dlg_who.add_theme_font_size_override("font_size", 24)
+	dlg_who.add_theme_font_override("font", FONT_HEAD)
+	dlg_who.add_theme_font_size_override("font_size", 26)
 	dv.add_child(dlg_who)
 	dlg_txt = Label.new(); dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dlg_txt.custom_minimum_size = Vector2(1160, 80)
@@ -153,8 +203,9 @@ func _open_modal(title: String, name_id: String) -> VBoxContainer:
 	v.add_theme_constant_override("separation", 10)
 	modal.add_child(v)
 	var h := Label.new(); h.text = title
-	h.add_theme_font_size_override("font_size", 30)
-	h.add_theme_color_override("font_color", WARM)
+	h.add_theme_font_override("font", FONT_HEAD)
+	h.add_theme_font_size_override("font_size", 34)
+	h.add_theme_color_override("font_color", GOLD)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(h)
 	return v
@@ -262,7 +313,7 @@ func show_wheel(hub) -> void:
 		var unlocked := Save.wheel_unlocked(n)
 		var lbl := Label.new()
 		var side := Save.wheel_side(n)
-		lbl.text = "#%d %s  [A:%s | B:%s]  %s" % [n, node.name, node.a, node.b, ("✔" if unlocked else "locked")]
+		lbl.text = "#%d  [A: %s | B: %s]  %s" % [n, node.a, node.b, ("✔" if unlocked else "locked")]
 		lbl.custom_minimum_size = Vector2(560,0)
 		lbl.add_theme_color_override("font_color", (BONE if unlocked else Color(0.5,0.45,0.4)))
 		row.add_child(lbl)
@@ -303,6 +354,7 @@ func show_ledger(hub) -> void:
 # ---------------- title ----------------
 func show_title(main) -> void:
 	var v := _open_modal("UNFIRED", "title")
+	v.get_child(0).add_theme_font_size_override("font_size", 72)
 	var sub := Label.new()
 	sub.text = "A clay child of a dying god descends the Kiln-Under.\nStrike (J/LMB) · Special (K) · Cast (L/RMB) · Dash (Space)\nPlea (U) · Interact (E) · Pause (Esc)"
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; sub.custom_minimum_size = Vector2(760,0)

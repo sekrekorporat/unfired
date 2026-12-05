@@ -1,0 +1,153 @@
+class_name FX
+## FX — small reusable effects: clay-shard bursts, biome weather (embers / ash / frost),
+## brazier flames, and the pulsing attack-telegraph material.
+
+static var _soft: GradientTexture2D
+static func _soft_tex() -> GradientTexture2D:
+	if _soft == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(1, 1, 1, 1)); g.set_color(1, Color(1, 1, 1, 0))
+		g.add_point(0.45, Color(1, 1, 1, 0.75))
+		_soft = GradientTexture2D.new(); _soft.gradient = g
+		_soft.fill = GradientTexture2D.FILL_RADIAL
+		_soft.fill_from = Vector2(0.5, 0.5); _soft.fill_to = Vector2(1.0, 0.5)
+		_soft.width = 64; _soft.height = 64
+	return _soft
+
+static func _quad_mat(c: Color, energy := 2.0, additive := true) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _soft_tex()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if additive: m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_color = c
+	m.vertex_color_use_as_albedo = true
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+## One-shot burst of clay chips (death / shatter).
+static func burst(parent: Node, pos: Vector3, c: Color, n := 16) -> void:
+	if parent == null: return
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = n
+	p.lifetime = 0.7
+	p.explosiveness = 0.95
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 70.0
+	p.initial_velocity_min = 3.0; p.initial_velocity_max = 7.0
+	p.gravity = Vector3(0, -14, 0)
+	p.scale_amount_min = 0.6; p.scale_amount_max = 1.4
+	var mesh := BoxMesh.new(); mesh.size = Vector3(0.12, 0.08, 0.1)
+	var m := Clay.mat(c, 0.5, false)
+	mesh.material = m
+	p.mesh = mesh
+	p.angular_velocity_min = -400; p.angular_velocity_max = 400
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	# hot sparks on top
+	var s := CPUParticles3D.new()
+	s.one_shot = true; s.amount = int(n * 0.8); s.lifetime = 0.5; s.explosiveness = 1.0
+	s.spread = 180.0; s.initial_velocity_min = 2.0; s.initial_velocity_max = 6.0
+	s.gravity = Vector3(0, -4, 0)
+	var q := QuadMesh.new(); q.size = Vector2(0.09, 0.09)
+	q.material = _quad_mat(Color(1.0, 0.6, 0.2), 3.0)
+	s.mesh = q
+	parent.add_child(s)
+	s.global_position = pos
+	s.emitting = true
+	parent.get_tree().create_timer(1.2).timeout.connect(func():
+		if is_instance_valid(p): p.queue_free()
+		if is_instance_valid(s): s.queue_free())
+
+## Ambient weather for a biome over an area of half-size `ext`.
+static func weather(kind: String, ext: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	var q := QuadMesh.new()
+	match kind:
+		"embers":
+			p.amount = 90; p.lifetime = 6.0
+			p.emission_box_extents = Vector3(ext, 0.5, ext)
+			p.position = Vector3(0, 0.2, 0)
+			p.direction = Vector3(0.2, 1, 0); p.spread = 25
+			p.gravity = Vector3(0.3, 0.8, 0)
+			p.initial_velocity_min = 0.4; p.initial_velocity_max = 1.4
+			q.size = Vector2(0.07, 0.07)
+			q.material = _quad_mat(Color(1.0, 0.5, 0.15), 3.0)
+			p.scale_amount_min = 0.5; p.scale_amount_max = 1.6
+		"ash":
+			p.amount = 120; p.lifetime = 8.0
+			p.emission_box_extents = Vector3(ext, 0.5, ext)
+			p.position = Vector3(0, 7.0, 0)
+			p.direction = Vector3(0.3, -1, 0.1); p.spread = 20
+			p.gravity = Vector3(0.2, -0.4, 0)
+			p.initial_velocity_min = 0.3; p.initial_velocity_max = 0.8
+			q.size = Vector2(0.08, 0.08)
+			q.material = _quad_mat(Color(0.75, 0.72, 0.7, 0.8), 0.3, false)
+			p.scale_amount_min = 0.5; p.scale_amount_max = 1.5
+		"frost":
+			p.amount = 140; p.lifetime = 7.0
+			p.emission_box_extents = Vector3(ext, 0.5, ext)
+			p.position = Vector3(0, 7.0, 0)
+			p.direction = Vector3(-0.3, -1, 0); p.spread = 30
+			p.gravity = Vector3(-0.3, -0.6, 0)
+			p.initial_velocity_min = 0.4; p.initial_velocity_max = 1.0
+			q.size = Vector2(0.07, 0.07)
+			q.material = _quad_mat(Color(0.7, 0.92, 1.0, 0.9), 1.5)
+			p.scale_amount_min = 0.5; p.scale_amount_max = 1.3
+		_:
+			p.amount = 60; p.lifetime = 6.0
+			p.emission_box_extents = Vector3(ext, 2.0, ext)
+			p.position = Vector3(0, 2.0, 0)
+			p.gravity = Vector3(0, 0.15, 0)
+			p.initial_velocity_min = 0.05; p.initial_velocity_max = 0.2
+			q.size = Vector2(0.06, 0.06)
+			q.material = _quad_mat(Color(1.0, 0.85, 0.5), 2.0)
+	p.mesh = q
+	p.emitting = true
+	p.preprocess = p.lifetime
+	return p
+
+## Brazier / torch flame at local origin.
+static func flame(c := Color(1.0, 0.5, 0.15), size := 1.0) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = 26; p.lifetime = 0.7
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.12 * size
+	p.direction = Vector3(0, 1, 0); p.spread = 12
+	p.gravity = Vector3(0, 2.5, 0)
+	p.initial_velocity_min = 0.6 * size; p.initial_velocity_max = 1.4 * size
+	var curve := Curve.new(); curve.add_point(Vector2(0, 1.0)); curve.add_point(Vector2(1, 0.0))
+	p.scale_amount_curve = curve
+	p.scale_amount_min = 0.8; p.scale_amount_max = 1.4
+	var q := QuadMesh.new(); q.size = Vector2(0.34, 0.34) * size
+	q.material = _quad_mat(c, 2.2)
+	p.mesh = q
+	p.emitting = true
+	return p
+
+## Pulsing additive telegraph material (attack warnings on the floor).
+static func tele_mat(c := Color(1.0, 0.25, 0.1)) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.25, 0.1, 1.0);
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float pulse = 0.5 + 0.5 * sin(TIME * 14.0);
+	float stripe = step(0.5, fract((wp.x + wp.z) * 1.6 - TIME * 2.5));
+	ALBEDO = col.rgb * (0.30 + 0.40 * stripe) * (0.8 + 0.5 * pulse);
+	ALPHA = 1.0;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	m.set_shader_parameter("col", c)
+	return m

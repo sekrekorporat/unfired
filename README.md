@@ -5,8 +5,10 @@ children of a dying underworld god — descend the Kiln-Under, take the gods' bo
 and face the Kilnwarden. Every death returns you to the Potter's workshop a little
 stronger.
 
-> **v1 vertical slice.** UI, text and the procedural clay art are placeholder /
-> programmer-art and will be redesigned in the next pass.
+> **v2.0-art.** Animated clay characters on a CC0 skeletal rig (idle/run/attack/dash/hit/death),
+> a framed isometric chamber per biome (Kiln-Under, Ash Terraces, Rime Gardens, Heart of the Kiln,
+> the Potter's Workshop) with painted floors, colonnades, braziers, set dressing, abyss and
+> weather, striped attack telegraphs, and a gold-trimmed UI. Text is still the v1 writing.
 
 ## Play
 Download the latest **Windows** build from

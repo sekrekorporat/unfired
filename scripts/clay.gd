@@ -1,28 +1,78 @@
 class_name Clay
-## Clay — procedural low-poly terracotta/glaze art kit. No external assets needed.
-## Builds glaze materials (rim sheen + inverted-hull outline) and simple clay figures.
+## Clay — UNFIRED art kit (v2). Toon-shaded clay/glaze materials with an ink outline,
+## lathe-turned pottery meshes, rigged clay figures (CC0 Quaternius mannequin, see CREDITS)
+## dressed per archetype, and the small procedural props used by Env.
 
 const TERRACOTTA := Color(0.78, 0.38, 0.26)
 const TERRA_DARK := Color(0.52, 0.24, 0.17)
 const BONE := Color(0.86, 0.80, 0.68)
+const INK := Color(0.045, 0.02, 0.025)
 
+static var _noise_tex: Texture2D = null
+
+static func _mottle() -> Texture2D:
+	if _noise_tex == null:
+		var n := FastNoiseLite.new()
+		n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		n.frequency = 0.035
+		n.fractal_octaves = 4
+		var t := NoiseTexture2D.new()
+		t.width = 256; t.height = 256; t.seamless = true
+		t.noise = n
+		var g := Gradient.new()
+		g.set_color(0, Color(0.80, 0.80, 0.80))
+		g.set_color(1, Color(1.0, 1.0, 1.0))
+		t.color_ramp = g
+		_noise_tex = t
+	return _noise_tex
+
+## Toon clay material: banded (toon) diffuse, toon spec glint, coloured rim light,
+## hand-mottled albedo and an inverted-hull ink outline pass.
 static func mat(tint: Color, rim: float = 0.5, outline := true, out_w := 0.012) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = tint
-	m.roughness = 0.55
+	m.albedo_texture = _mottle()
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(1.6, 1.6, 1.6)
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+	m.roughness = 0.62
 	m.metallic = 0.0
+	m.metallic_specular = 0.35
 	m.rim_enabled = true
-	m.rim = rim
-	m.rim_tint = 0.3
+	m.rim = clamp(rim + 0.25, 0.0, 1.0)
+	m.rim_tint = 0.55
 	if outline:
-		var o := StandardMaterial3D.new()
-		o.albedo_color = Color(0.08, 0.04, 0.03)
-		o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		o.cull_mode = BaseMaterial3D.CULL_FRONT
-		o.grow = true
-		o.grow_amount = out_w
-		m.next_pass = o
+		m.next_pass = ink(out_w)
 	return m
+
+static func ink(w: float) -> StandardMaterial3D:
+	var o := StandardMaterial3D.new()
+	o.albedo_color = INK
+	o.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	o.cull_mode = BaseMaterial3D.CULL_FRONT
+	o.grow = true
+	o.grow_amount = w
+	return o
+
+## Glowing glaze / kiln-crack material (emissive, no outline).
+static func glow(c: Color, energy := 2.5) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true
+	m.emission = c
+	m.emission_energy_multiplier = energy
+	return m
+
+## Every MeshInstance3D under n (recursive) — used for hit-flash / tint.
+static func meshes(n: Node) -> Array:
+	var out := []
+	if n == null: return out
+	for c in n.get_children():
+		if c is MeshInstance3D: out.append(c)
+		out.append_array(meshes(c))
+	return out
 
 static func _mi(mesh: Mesh, m: Material, pos := Vector3.ZERO, scale := Vector3.ONE) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -35,74 +85,77 @@ static func _mi(mesh: Mesh, m: Material, pos := Vector3.ZERO, scale := Vector3.O
 static func _box(sz: Vector3) -> BoxMesh:
 	var b := BoxMesh.new(); b.size = sz; return b
 static func _sph(r: float) -> SphereMesh:
-	var s := SphereMesh.new(); s.radius = r; s.height = r * 2.0; s.radial_segments = 10; s.rings = 6; return s
+	var s := SphereMesh.new(); s.radius = r; s.height = r * 2.0; s.radial_segments = 16; s.rings = 10; return s
 static func _cap(r: float, h: float) -> CapsuleMesh:
-	var c := CapsuleMesh.new(); c.radius = r; c.height = h; c.radial_segments = 10; c.rings = 4; return c
-static func _cyl(rt: float, rb: float, h: float) -> CylinderMesh:
-	var c := CylinderMesh.new(); c.top_radius = rt; c.bottom_radius = rb; c.height = h; c.radial_segments = 10; return c
+	var c := CapsuleMesh.new(); c.radius = r; c.height = h; c.radial_segments = 14; c.rings = 6; return c
+static func _cyl(rt: float, rb: float, h: float, seg := 14) -> CylinderMesh:
+	var c := CylinderMesh.new(); c.top_radius = rt; c.bottom_radius = rb; c.height = h; c.radial_segments = seg; return c
 
-# Returns a Node3D model centred at feet (y=0 ground), facing +Z.
+## Lathe-turned mesh from a profile of Vector2(radius, height) points, bottom→top.
+static func lathe(profile: PackedVector2Array, seg := 20) -> ArrayMesh:
+	if profile.size() > 1 and profile[profile.size() - 1].y < profile[0].y:
+		profile.reverse()   # profiles are walked bottom→top so faces point outward
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(0)
+	for i in profile.size() - 1:
+		var a := profile[i]; var b := profile[i + 1]
+		for s in seg:
+			var t0 := TAU * float(s) / seg
+			var t1 := TAU * float(s + 1) / seg
+			var p00 := Vector3(cos(t0) * a.x, a.y, sin(t0) * a.x)
+			var p01 := Vector3(cos(t1) * a.x, a.y, sin(t1) * a.x)
+			var p10 := Vector3(cos(t0) * b.x, b.y, sin(t0) * b.x)
+			var p11 := Vector3(cos(t1) * b.x, b.y, sin(t1) * b.x)
+			st.set_uv(Vector2(float(s) / seg, a.y)); st.add_vertex(p00)
+			st.set_uv(Vector2(float(s + 1) / seg, a.y)); st.add_vertex(p01)
+			st.set_uv(Vector2(float(s) / seg, b.y)); st.add_vertex(p10)
+			st.set_uv(Vector2(float(s + 1) / seg, a.y)); st.add_vertex(p01)
+			st.set_uv(Vector2(float(s + 1) / seg, b.y)); st.add_vertex(p11)
+			st.set_uv(Vector2(float(s) / seg, b.y)); st.add_vertex(p10)
+	st.generate_normals()
+	return st.commit()
+
+# Pottery profiles (radius, height), unit-ish scale.
+const AMPHORA := [Vector2(0.0,0.0), Vector2(0.12,0.0), Vector2(0.2,0.08), Vector2(0.34,0.35), Vector2(0.36,0.55), Vector2(0.28,0.8), Vector2(0.12,0.95), Vector2(0.1,1.1), Vector2(0.16,1.16), Vector2(0.0,1.16)]
+const BELLY := [Vector2(0.0,0.0), Vector2(0.2,0.0), Vector2(0.42,0.18), Vector2(0.5,0.45), Vector2(0.44,0.72), Vector2(0.24,0.88), Vector2(0.2,0.96), Vector2(0.26,1.02), Vector2(0.0,1.02)]
+const URN := [Vector2(0.0,0.0), Vector2(0.55,0.0), Vector2(0.48,0.15), Vector2(0.8,0.6), Vector2(0.9,1.1), Vector2(0.75,1.6), Vector2(0.5,1.85), Vector2(0.62,2.0), Vector2(0.0,2.0)]
+const BOWL := [Vector2(0.0,0.0), Vector2(0.2,0.0), Vector2(0.45,0.15), Vector2(0.55,0.32), Vector2(0.5,0.34), Vector2(0.0,0.2)]
+
+static func pot(profile: Array, m: Material, scale := Vector3.ONE, pos := Vector3.ZERO) -> MeshInstance3D:
+	return _mi(lathe(PackedVector2Array(profile)), m, pos, scale)
+
+# ---------------------------------------------------------------- figures
+## Returns a Node3D model centred at feet (y=0), facing +Z. Humanoids are ClayRig
+## (animated); the exploder is a ClayPot.
 static func figure(kind: String) -> Node3D:
-	var root := Node3D.new()
 	match kind:
-		"player":
-			var body := Clay.mat(TERRACOTTA, 0.6)
-			var trim := Clay.mat(Color(0.33, 0.55, 0.62), 0.7)  # glaze sash
-			root.add_child(_mi(_cap(0.26, 0.7), body, Vector3(0, 0.62, 0)))
-			root.add_child(_mi(_sph(0.22), body, Vector3(0, 1.12, 0)))
-			root.add_child(_mi(_box(Vector3(0.5, 0.12, 0.08)), trim, Vector3(0, 0.78, 0)))
-			# little forward nose to read facing
-			root.add_child(_mi(_box(Vector3(0.08, 0.08, 0.14)), trim, Vector3(0, 1.12, 0.2)))
-		"lunger":  # lean, sharp, fast — cracked spear-child
-			var m := Clay.mat(Color(0.80, 0.33, 0.22), 0.5)
-			root.add_child(_mi(_cap(0.18, 0.8), m, Vector3(0, 0.6, 0)))
-			root.add_child(_mi(_cyl(0.0, 0.18, 0.4), m, Vector3(0, 1.15, 0)))  # spike head
-			root.add_child(_mi(_box(Vector3(0.1, 0.1, 0.5)), m, Vector3(0, 0.75, 0.3)))  # lunge arm
-		"lobber":  # round pot thrower
-			var m := Clay.mat(Color(0.70, 0.45, 0.30), 0.5)
-			root.add_child(_mi(_sph(0.42), m, Vector3(0, 0.5, 0)))
-			root.add_child(_mi(_cyl(0.18, 0.26, 0.2), m, Vector3(0, 0.95, 0)))  # neck/mouth
-			root.add_child(_mi(_sph(0.12), m, Vector3(0.44, 0.55, 0)))
-			root.add_child(_mi(_sph(0.12), m, Vector3(-0.44, 0.55, 0)))
-		"brute":   # big blocky slammer
-			var m := Clay.mat(Color(0.60, 0.30, 0.22), 0.4)
-			root.add_child(_mi(_box(Vector3(0.9, 1.0, 0.7)), m, Vector3(0, 0.6, 0)))
-			root.add_child(_mi(_box(Vector3(0.5, 0.4, 0.5)), m, Vector3(0, 1.3, 0)))
-			root.add_child(_mi(_box(Vector3(0.3, 0.7, 0.3)), m, Vector3(0.7, 0.7, 0.2)))  # club arm
-		"exploder":  # round, swells
-			var m := Clay.mat(Color(0.85, 0.52, 0.20), 0.6)
-			root.add_child(_mi(_sph(0.5), m, Vector3(0, 0.55, 0)))
-			root.add_child(_mi(_sph(0.1), m, Vector3(0, 1.05, 0)))
-		"elite":   # twice-fired, armoured brute variant
-			var m := Clay.mat(Color(0.45, 0.33, 0.55), 0.6)
-			root.add_child(_mi(_box(Vector3(1.0, 1.1, 0.8)), m, Vector3(0, 0.7, 0)))
-			root.add_child(_mi(_box(Vector3(0.6, 0.45, 0.6)), m, Vector3(0, 1.45, 0)))
-			root.add_child(_mi(_box(Vector3(1.1, 0.2, 0.9)), Clay.mat(Color(0.3,0.22,0.4),0.8), Vector3(0, 1.1, 0)))  # pauldron shell
-		"boss":    # Kilnwarden — giant cracked urn-golem
-			var m := Clay.mat(Color(0.72, 0.30, 0.20), 0.5, true, 0.02)
-			var glow := Clay.mat(Color(1.0, 0.55, 0.2), 1.0, false)
-			glow.emission_enabled = true
-			glow.emission = Color(1.0, 0.45, 0.1)
-			glow.emission_energy_multiplier = 2.0
-			root.add_child(_mi(_cyl(0.9, 1.6, 2.4), m, Vector3(0, 1.3, 0)))   # urn body
-			root.add_child(_mi(_cyl(1.2, 0.8, 0.5), m, Vector3(0, 2.7, 0)))   # rim/shoulders
-			root.add_child(_mi(_sph(0.5), m, Vector3(0, 3.1, 0)))             # head
-			root.add_child(_mi(_box(Vector3(0.3, 0.3, 0.3)), glow, Vector3(0, 1.3, 1.55)))  # kiln-crack core
-			root.add_child(_mi(_cap(0.25, 1.6), m, Vector3(1.7, 1.4, 0)))     # arm
-			root.add_child(_mi(_cap(0.25, 1.6), m, Vector3(-1.7, 1.4, 0)))
+		"exploder":
+			var p := ClayPot.new()
+			p.build()
+			return p
 		_:
-			root.add_child(_mi(_cap(0.26, 0.7), Clay.mat(TERRACOTTA), Vector3(0, 0.6, 0)))
-	return root
+			var r := ClayRig.new()
+			r.build(kind)
+			return r
 
-# Flat ground tile + low walls for a room; room is sz x sz centred at origin.
+# ---------------------------------------------------------------- legacy room bits (hub fallback)
 static func room_floor(sz: float) -> MeshInstance3D:
 	var m := Clay.mat(Color(0.40, 0.25, 0.20), 0.1, false)
 	m.roughness = 0.9
-	var mi := _mi(_box(Vector3(sz, 0.4, sz)), m, Vector3(0, -0.2, 0))
-	return mi
+	return _mi(_box(Vector3(sz, 0.4, sz)), m, Vector3(0, -0.2, 0))
 
 static func wall_seg(len: float, pos: Vector3, yaw: float) -> MeshInstance3D:
 	var m := Clay.mat(Color(0.34, 0.20, 0.16), 0.2, true, 0.02)
 	var mi := _mi(_box(Vector3(len, 1.6, 0.5)), m, pos + Vector3(0, 0.8, 0))
 	mi.rotation.y = yaw
 	return mi
+
+## Hit-flash: set emission on the shaded clay parts only (glow parts and ink keep theirs).
+static func flash(model: Node, c: Color, energy: float) -> void:
+	for mi in meshes(model):
+		var m = mi.material_override
+		if m is StandardMaterial3D and m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+			m.emission_enabled = energy > 0.0
+			m.emission = c
+			m.emission_energy_multiplier = energy

@@ -53,6 +53,7 @@ func _physics_process(delta: float) -> void:
 		said_half = true
 		get_tree().call_group("run", "boss_line", "boss_half")
 	if hp < maxhp * 0.33: phase = 3
+	if model and model.has_method("set_glow"): model.set_glow(1.0 + (phase - 1) * 0.7 + (0.6 if state == "wind" else 0.0))
 
 	match state:
 		"idle":
@@ -90,6 +91,8 @@ func _resolve() -> void:
 	_tele.visible = false
 	state = "cd"
 	cd = {"slam":1.4,"burst":1.8,"adds":2.4,"charge":1.6}.get(_pending, 1.5)
+	if model and model.has_method("act"):
+		model.act({"slam":"slam","burst":"roar","adds":"cast","charge":"lunge"}.get(_pending, "slam"), 1.5)
 	match _pending:
 		"slam":
 			Juice.shake(0.1, 0.2)
@@ -136,17 +139,16 @@ func _die() -> void:
 	Juice.shake(0.15, 0.5)
 	var e = preload("res://scripts/pickup.gd").new()
 	get_parent().add_child(e); e.setup("ember", global_position, 15)
+	if model and model.has_method("die"): model.die()
+	FX.burst(get_parent(), global_position + Vector3(0, 2.0, 0), Color(1.0, 0.5, 0.15), 60)
 	var tw := create_tween()
-	tw.tween_property(self, "scale", Vector3(1.3,0.2,1.3), 0.4)
+	tw.tween_interval(1.0)
+	tw.tween_property(self, "scale", Vector3(1.3,0.05,1.3), 0.5)
 	tw.tween_callback(queue_free)
 
 # ---- telegraphs ----
-func _mk_tele(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(c.r, c.g, c.b, 0.45)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	return m
+func _mk_tele(c: Color) -> Material:
+	return FX.tele_mat(c)
 func _tele_cone(reach: float, _deg: int) -> void:
 	var pm := PrismMesh.new(); pm.size = Vector3(4.0, 0.05, reach)
 	_tele.mesh = pm; _tele.material_override = _mk_tele(Color(1,0.3,0.1))
@@ -167,12 +169,7 @@ func _tele_line() -> void:
 	_tele.visible = true
 
 func _flash(c: Color) -> void:
-	for ch in model.get_children():
-		if ch is MeshInstance3D and ch.material_override is StandardMaterial3D:
-			var m: StandardMaterial3D = ch.material_override
-			m.emission_enabled = true; m.emission = c; m.emission_energy_multiplier = 1.0
+	Clay.flash(model, c, 1.0)
 	get_tree().create_timer(0.08).timeout.connect(func(): _clear())
 func _clear() -> void:
-	for ch in model.get_children():
-		if ch is MeshInstance3D and ch.material_override is StandardMaterial3D and ch.material_override.emission != Color(1,0.45,0.1):
-			(ch.material_override as StandardMaterial3D).emission_energy_multiplier = 0.0
+	Clay.flash(model, Color.BLACK, 0.0)
