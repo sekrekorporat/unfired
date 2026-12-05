@@ -6,11 +6,11 @@ class_name Env
 ## lighting/fog and weather. Everything returned in an Array so the caller can free it.
 
 const BIOMES := {
-	"kiln":  {"name":"Kiln-Under", "floor":Color(0.20,0.14,0.18), "grout":Color(0.05,0.02,0.04), "glow":Color(1.0,0.40,0.12), "wall":Color(0.24,0.15,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.30,0.25,0.38), "sun":Color(1.0,0.74,0.58), "fog":Color(0.15,0.05,0.11), "weather":"embers", "glow_amt":0.55},
+	"kiln":  {"name":"Kiln-Under", "floor":Color(0.32,0.27,0.29), "grout":Color(0.05,0.02,0.04), "glow":Color(1.0,0.40,0.12), "wall":Color(0.24,0.15,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.30,0.25,0.38), "sun":Color(1.0,0.74,0.58), "fog":Color(0.15,0.05,0.11), "weather":"embers", "glow_amt":0.55},
 	"ash":   {"name":"Ash Terraces", "floor":Color(0.34,0.33,0.28), "grout":Color(0.08,0.07,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.30,0.29,0.25), "trim":Color(0.50,0.58,0.30), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.42,0.40,0.32), "sun":Color(1.0,0.80,0.55), "fog":Color(0.30,0.20,0.12), "weather":"ash", "glow_amt":0.35},
 	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30},
 	"heart": {"name":"Heart of the Kiln", "floor":Color(0.13,0.10,0.10), "grout":Color(0.03,0.01,0.01), "glow":Color(1.0,0.52,0.10), "wall":Color(0.18,0.10,0.09), "trim":Color(0.92,0.62,0.22), "abyss":Color(1.0,0.32,0.04), "amb":Color(0.42,0.20,0.16), "sun":Color(1.0,0.58,0.36), "fog":Color(0.32,0.08,0.03), "weather":"embers", "glow_amt":1.0},
-	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.42,0.26,0.19), "grout":Color(0.10,0.05,0.05), "glow":Color(1.0,0.72,0.35), "wall":Color(0.30,0.19,0.24), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.52,0.36,0.40), "sun":Color(1.0,0.78,0.55), "fog":Color(0.16,0.08,0.18), "weather":"motes", "glow_amt":0.15},
+	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.29,0.22,0.21), "grout":Color(0.10,0.05,0.05), "glow":Color(1.0,0.72,0.35), "wall":Color(0.30,0.19,0.24), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.52,0.36,0.40), "sun":Color(1.0,0.78,0.55), "fog":Color(0.16,0.08,0.18), "weather":"motes", "glow_amt":0.15},
 }
 
 static func biome_for(idx: int, type: String) -> String:
@@ -47,9 +47,9 @@ void fragment() {
 	if (abs(wn.y) < 0.5) {
 		// cliff side of the floor island: dark strata fading into the abyss glow
 		float n = noise(vec2(p.x + p.y, wp.y) * vec2(1.5, 6.0));
-		vec3 c = base_col * (0.35 + 0.25 * n);
+		vec3 c = base_col * (0.22 + 0.16 * n);
 		ALBEDO = c;
-		EMISSION = glow_col * smoothstep(-0.6, -2.6, wp.y) * 0.5;
+		EMISSION = glow_col * smoothstep(-1.2, -2.9, wp.y) * 0.12;   // iter-01 eval: cliff face was a glowing orange band
 		ROUGHNESS = 0.9;
 	} else {
 		vec2 g = p / tile;
@@ -62,6 +62,13 @@ void fragment() {
 		float v = hash(id) * 0.28 - 0.14;
 		float n = noise(p * 1.3) * 0.5 + noise(p * 4.1) * 0.25 + noise(p * 9.0) * 0.12;
 		vec3 c = base_col * (1.0 + v + (n - 0.45) * 0.45);
+		// v2.1 iter 2: big soot / wear stains so the floor reads as old stone, not a clean grid (Hades floors)
+		float stain = smoothstep(0.42, 0.72, noise(p * 0.16 + 3.1) * 0.7 + noise(p * 0.55) * 0.3);
+		c *= mix(1.0, 0.62, stain);
+		c = mix(c, c * vec3(1.12, 1.06, 0.98), smoothstep(0.6, 0.85, noise(p * 0.33 + 11.0)) * 0.6);
+		// chipped tile corners
+		float chip = step(0.86, hash(id + 3.7)) * (1.0 - smoothstep(0.0, 0.22, length(f - vec2(step(0.5, hash(id + 1.1)), step(0.5, hash(id + 2.2))))));
+		c = mix(c, grout_col * 1.2, chip * 0.8);
 		c *= 1.0 + 0.22 * smoothstep(0.055, 0.09, edge) * (1.0 - smoothstep(0.09, 0.16, edge));
 		float d = half_size - max(abs(p.x), abs(p.y));
 		// centre mosaic: double ring + spokes
@@ -213,7 +220,7 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 		if side == "e": rail.rotation.y = PI / 2
 	# dark rock spires rising from the abyss beyond the near edge (frame the bottom of the screen)
 	var fg_m := Clay.mat(B.fog * 0.6, 0.6, true, 0.03)
-	for fp in [Vector3(h + 4.0, 0, -h * 0.3), Vector3(-h * 0.3, 0, h + 4.0), Vector3(h + 3.5, 0, h + 3.5)]:
+	for fp in [Vector3(h + 4.0, 0, -h * 0.3), Vector3(h + 3.5, 0, h + 3.5)]:   # (bottom-left spire sat behind the HP bar)
 		var sp := Clay._mi(Clay._cyl(0.15, 1.1, 6.0, 6), fg_m)
 		add.call(sp, fp + Vector3(0, -6.2, 0))
 	# --- v2.1: interior set pieces so the bigger Hades-scale floor isn't an empty plaza ---
@@ -248,6 +255,18 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 		elif r < 0.62: add.call(_broken_column(stone_m, trim_m, rng), pos)
 		elif r < 0.82: add.call(_rubble(stone_m, rng), pos)
 		else: add.call(_biome_prop(biome, B, rng), pos)
+	# v2.1 iter 2: carved floor plates / grates (flat, walkable) like the inset panels on Hades floors
+	if type != "hub":
+		for i in 3:
+			var gp := Vector3(rng.randf_range(-h + 4, h - 4), 0.015, rng.randf_range(-h + 4, h - 4))
+			if gp.length() < 4.5: continue
+			var plate := Node3D.new()
+			var w2 := rng.randf_range(1.6, 2.6)
+			plate.add_child(Clay._mi(Clay._box(Vector3(w2, 0.03, w2)), trim_m))
+			plate.add_child(Clay._mi(Clay._box(Vector3(w2 - 0.25, 0.04, w2 - 0.25)), wall_dark))
+			for k in 4:
+				plate.add_child(Clay._mi(Clay._box(Vector3(w2 - 0.5, 0.05, 0.07)), trim_m, Vector3(0, 0, -w2 * 0.3 + k * w2 * 0.2)))
+			add.call(plate, gp)
 	# floor shards / scorch decals in the play area (flat, walkable)
 	for i in 10:
 		var dp := Vector3(rng.randf_range(-h + 2, h - 2), 0.02, rng.randf_range(-h + 2, h - 2))

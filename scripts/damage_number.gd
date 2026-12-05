@@ -6,7 +6,10 @@ func show_num(amount: float, pos: Vector3, crit: bool) -> void:
 	l.text = str(int(round(amount)))
 	l.font_size = 64 if crit else 44
 	l.modulate = Color(1.0, 0.5, 0.3) if crit else Color(1,1,1)
-	l.outline_size = 8
+	l.outline_size = 10
+	l.pixel_size = 0.012   # iter-01 eval: numbers were ~10 px tall at the Hades-scale camera
+	l.font = preload("res://art/fonts/FiraSans-Bold.ttf")
+	l.outline_modulate = Color(0.08, 0.03, 0.02)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	add_child(l)

@@ -15,10 +15,12 @@ const INK := Color(0.05, 0.035, 0.04)
 const GOLD := Color(0.86, 0.68, 0.36)
 const GOLD_HI := Color(1.0, 0.86, 0.55)
 const SLATE := Color(0.075, 0.07, 0.085, 0.96)
-const FONT_BODY := preload("res://art/fonts/AlegreyaSans-Medium.ttf")
-const FONT_BOLD := preload("res://art/fonts/AlegreyaSans-Bold.ttf")
+# v2.2 readability pass (sean msg 37795): body text in Fira Sans (tall x-height, built for screens),
+# titles stay Alegreya SC Bold; the thin Medium small caps are gone.
+const FONT_BODY := preload("res://art/fonts/FiraSans-Medium.ttf")
+const FONT_BOLD := preload("res://art/fonts/FiraSans-SemiBold.ttf")
 const FONT_HEAD := preload("res://art/fonts/AlegreyaSC-Bold.ttf")
-const FONT_SC := preload("res://art/fonts/AlegreyaSC-Medium.ttf")
+const FONT_SC := preload("res://art/fonts/AlegreyaSC-Bold.ttf")
 static var FONT_NUM: Font = FONT_BOLD
 
 ## Who speaks: epithet (our own wording), accent colour, portrait file key.
@@ -68,11 +70,14 @@ class Ornament extends Control:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		resized.connect(queue_redraw)
+	var mx := 0.0   # the PanelContainer's content margins: this control is laid out INSIDE them,
+	var my := 0.0   # so draw outward by that much (iter-01 eval: hairline ran through the text)
 	func _draw() -> void:
-		var r := Rect2(Vector2(inset, inset), size - Vector2(inset, inset) * 2.0)
+		var o := Vector2(-mx, -my); var full := size + Vector2(mx, my) * 2.0
+		var r := Rect2(o + Vector2(inset, inset), full - Vector2(inset, inset) * 2.0)
 		if r.size.x < 20 or r.size.y < 20: return
 		draw_rect(r, Color(col, 0.55), false, 1.0)
-		for c in [Vector2(0, 0), Vector2(size.x, 0), Vector2(0, size.y), size]:
+		for c in [o, o + Vector2(full.x, 0), o + Vector2(0, full.y), o + full]:
 			var p: Vector2 = c
 			var d := 7.0
 			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), col)
@@ -110,8 +115,10 @@ func _slate(alpha := 0.96, border := GOLD, bw := 2, margin := 22) -> StyleBoxFla
 	return s
 
 func _framed(p: PanelContainer, style: StyleBoxFlat = null) -> PanelContainer:
-	p.add_theme_stylebox_override("panel", style if style else _slate())
+	var st: StyleBoxFlat = style if style else _slate()
+	p.add_theme_stylebox_override("panel", st)
 	var o := Ornament.new()
+	o.mx = st.content_margin_left; o.my = st.content_margin_top
 	p.add_child(o)
 	return p
 
@@ -195,10 +202,13 @@ func _build_hud() -> void:
 	root.add_child(hv)
 	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 12)
 	hv.add_child(prow)
-	var pl := _lbl("PLEA", FONT_HEAD, 20, GOLD, 5)
-	pl.custom_minimum_size = Vector2(70, 0)
+	var pl := _lbl("PLEA", FONT_HEAD, 26, GOLD, 6)
+	pl.custom_minimum_size = Vector2(84, 0)
 	prow.add_child(pl)
-	plea_bar = _bar(290, 10, GOLD, GOLD_HI)
+	plea_bar = _bar(290, 14, GOLD, GOLD_HI)
+	var pbg := StyleBoxFlat.new(); pbg.bg_color = Color(0.30, 0.22, 0.12, 0.95)   # visible empty track
+	pbg.border_color = Color(GOLD, 0.8); pbg.set_border_width_all(1)
+	plea_bar.add_theme_stylebox_override("background", pbg)
 	plea_bar.min_value = 0; plea_bar.max_value = 100; plea_bar.value = 0
 	prow.add_child(plea_bar)
 	var hrow := HBoxContainer.new(); hrow.add_theme_constant_override("separation", 16)
@@ -259,6 +269,11 @@ func _build_dialogue(root: Control) -> void:
 	dlg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dlg_box.visible = false
 	root.add_child(dlg_box)
+	var veil := ColorRect.new()   # Hades dims the whole scene while someone speaks
+	veil.color = Color(0.02, 0.01, 0.03, 0.55)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dlg_box.add_child(veil)
 	var dim := TextureRect.new()
 	var gt := GradientTexture2D.new()
 	var g := Gradient.new()
@@ -273,7 +288,7 @@ func _build_dialogue(root: Control) -> void:
 	dlg_portrait = TextureRect.new()
 	dlg_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	dlg_portrait.position = Vector2(40, 90); dlg_portrait.size = Vector2(640, 990)
+	dlg_portrait.position = Vector2(10, 50); dlg_portrait.size = Vector2(840, 1030)
 	dlg_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dlg_box.add_child(dlg_portrait)
 	var box := PanelContainer.new()
@@ -281,12 +296,12 @@ func _build_dialogue(root: Control) -> void:
 	var bs := _slate(0.97, GOLD, 3, 30)
 	bs.bg_color = Color(0.93, 0.89, 0.80, 0.97)
 	_framed(box, bs)
-	box.position = Vector2(600, 812)
-	box.custom_minimum_size = Vector2(1240, 176)
+	box.position = Vector2(830, 800)
+	box.custom_minimum_size = Vector2(1000, 168)
 	dlg_box.add_child(box)
-	dlg_txt = _lbl("", FONT_BOLD, 31, Color(0.13, 0.09, 0.08), 0)
+	dlg_txt = _lbl("", FONT_BOLD, 32, Color(0.13, 0.09, 0.08), 0)
 	dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dlg_txt.custom_minimum_size = Vector2(1170, 112)
+	dlg_txt.custom_minimum_size = Vector2(930, 108)
 	dlg_txt.add_theme_constant_override("line_spacing", 4)
 	box.add_child(dlg_txt)
 	dlg_plate = PanelContainer.new()
@@ -294,13 +309,13 @@ func _build_dialogue(root: Control) -> void:
 	ps.bg_color = Color(0.42, 0.08, 0.07, 0.98)
 	ps.content_margin_left = 26; ps.content_margin_right = 26
 	_framed(dlg_plate, ps)
-	dlg_plate.position = Vector2(640, 736)
+	dlg_plate.position = Vector2(870, 724)
 	dlg_box.add_child(dlg_plate)
 	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", -4)
 	dlg_plate.add_child(pv)
 	dlg_who = _lbl("", FONT_HEAD, 36, Color(1.0, 0.95, 0.85), 6)
 	pv.add_child(dlg_who)
-	dlg_title = _lbl("", FONT_SC, 20, GOLD_HI, 4)
+	dlg_title = _lbl("", FONT_SC, 24, GOLD_HI, 4)
 	pv.add_child(dlg_title)
 
 func _portrait(who: String) -> Texture2D:
@@ -329,9 +344,13 @@ func _on_boons() -> void:
 		var nm: String = String(bd.get("name", String(b.id).capitalize()))
 		parts.append("%s: %s" % [slot.capitalize(), nm])
 		_boon_row(col, SLOT_GLYPH.get(slot, "?"), nm)
-	for p in Game.passives:
-		parts.append(String(p.id).capitalize())
-		_boon_row(GOLD, "+", String(p.id).capitalize())
+	for p in Game.passives:   # show the boon's real name + god colour (iter-01 eval: rows read "D7" / "B8")
+		var pd: Dictionary = Data.boon_by_id(String(p.id))
+		var pg: String = String(pd.get("god", ""))
+		var pcol: Color = Data.GODS[pg].tint if Data.GODS.has(pg) else GOLD
+		var pn: String = String(pd.get("name", String(p.id).capitalize()))
+		parts.append(pn)
+		_boon_row(pcol, "+", pn)
 	boon_lbl.text = "   ·   ".join(parts)
 
 func _boon_row(col: Color, glyph: String, nm: String) -> void:
@@ -340,7 +359,7 @@ func _boon_row(col: Color, glyph: String, nm: String) -> void:
 	var d := Diamond.new(); d.col = col; d.glyph = glyph; d.font = FONT_HEAD; d.fsize = 22
 	d.custom_minimum_size = Vector2(52, 52)
 	row.add_child(d)
-	var l := _lbl(nm, FONT_BOLD, 20, Color(col.lightened(0.35)), 6)
+	var l := _lbl(nm, FONT_BOLD, 24, Color(col.lightened(0.35)), 6)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(l)
 	boon_col.add_child(row)
@@ -372,6 +391,7 @@ func say(who: String, text: String) -> void:
 	_last_line = {"who": who, "text": text}
 	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	dlg_box.visible = true
+	_hud_chrome(false)
 	dlg_who.text = who.to_upper() if who.length() <= 10 else who
 	dlg_title.text = sp.title
 	dlg_title.visible = sp.title != ""
@@ -388,6 +408,14 @@ func say(who: String, text: String) -> void:
 
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
+	_hud_chrome(true)
+
+## Everything on the HUD layer except the conversation itself (HP, plea, boons, currencies).
+func _hud_chrome(v: bool) -> void:
+	if not hud_root: return
+	for c in hud_root.get_children():
+		if c == dlg_box or c == room_lbl or c == boss_box or c == prompt_lbl or c == boon_lbl: continue
+		(c as CanvasItem).visible = v
 
 func _unhandled_input(e: InputEvent) -> void:
 	# Interact / attack skips the current line (like advancing a Hades conversation)
@@ -400,8 +428,16 @@ func _unhandled_input(e: InputEvent) -> void:
 func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContainer:
 	_close_modal()
 	_modal_name = name_id
+	# A choice someone is asking you (Fate, surface) sits above their conversation, Hades-style:
+	# light dim, panel high on screen so portrait + spoken line stay readable underneath.
+	var talking := dlg_box != null and dlg_box.visible and name_id in ["fate", "surface"]
+	if name_id in ["ending", "runover"]:
+		hide_dialogue()
+	# iter-01 eval MUST 1: one layer at a time — no HUD chrome or room title under any modal
+	_hud_chrome(false)
+	if room_lbl: room_lbl.visible = false
 	_dim = ColorRect.new()
-	(_dim as ColorRect).color = Color(0.01, 0.005, 0.01, 0.55)
+	(_dim as ColorRect).color = Color(0.01, 0.005, 0.01, 0.22 if talking else 0.55)
 	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_dim)
@@ -419,8 +455,12 @@ func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContain
 	var rule := ColorRect.new(); rule.color = Color(GOLD, 0.6); rule.custom_minimum_size = Vector2(0, 2)
 	v.add_child(rule)
 	# centre on the 1920x1080 canvas once the content has a size
-	pc.resized.connect(func(): pc.position = (Vector2(1920, 1080) - pc.size) * 0.5)
-	pc.position = Vector2((1920 - width) * 0.5, 250)
+	if talking:
+		pc.resized.connect(func(): pc.position = Vector2((1920 - pc.size.x) * 0.5 + 140, max(70.0, 700.0 - pc.size.y)))
+		pc.position = Vector2((1920 - width) * 0.5 + 140, 300)
+	else:
+		pc.resized.connect(func(): pc.position = (Vector2(1920, 1080) - pc.size) * 0.5)
+		pc.position = Vector2((1920 - width) * 0.5, 250)
 	return v
 
 func _close_modal() -> void:
@@ -431,6 +471,7 @@ func _close_modal() -> void:
 	_modal_name = ""
 	if hud_root: hud_root.visible = true
 	if room_lbl: room_lbl.visible = true
+	if not (dlg_box and dlg_box.visible): _hud_chrome(true)
 
 func _btn(parent: Node, text: String, cb: Callable) -> Button:
 	var b := Button.new(); b.text = text
@@ -472,6 +513,7 @@ func show_boons(choices: Array, god: String) -> void:
 	var quote := ""
 	if String(_last_line.who) == god: quote = String(_last_line.text)
 	hide_dialogue()
+	_hud_chrome(false)
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -537,6 +579,8 @@ func _boon_card(c, gcol: Color) -> Button:
 	b.custom_minimum_size = Vector2(1180, 156)
 	var rar: String = String(c.rarity)
 	var rcol: Color = Data.RARITY.get(rar, {}).get("tint", BONE) if rar != "common" else Color(1, 0.96, 0.88)
+	# opaque dark slate cards (iter-01 eval: the room showed through); Rare/Epic framed in their colour
+	b.ready.connect(func(): _tint_card(b, rcol if rar != "common" else Color(0,0,0,0)))
 	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 22)
 	h.set_anchors_preset(Control.PRESET_FULL_RECT)
 	h.offset_left = 18; h.offset_right = -24; h.offset_top = 10; h.offset_bottom = -10
@@ -556,13 +600,24 @@ func _boon_card(c, gcol: Color) -> Button:
 	top.add_child(nm)
 	var tag := _lbl(rar.to_upper(), FONT_SC, 24, rcol, 5)
 	top.add_child(tag)
-	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 22, GOLD, 4)
+	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 25, GOLD, 4)
 	v.add_child(sl)
-	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 27, BONE, 4)
+	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 28, BONE, 5)
 	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ds.custom_minimum_size = Vector2(980, 0)
 	v.add_child(ds)
 	return b
+
+func _tint_card(b: Button, rcol: Color) -> void:
+	for st in ["normal", "hover", "focus"]:
+		var sb0 := b.get_theme_stylebox(st)
+		if sb0 is StyleBoxFlat:
+			var sb := (sb0 as StyleBoxFlat).duplicate() as StyleBoxFlat
+			sb.bg_color = Color(sb.bg_color.lerp(Color(0.07, 0.05, 0.07), 0.5), 0.96)
+			if rcol.a > 0.0:
+				sb.border_color = rcol if st == "normal" else rcol.lightened(0.3)
+				sb.set_border_width_all(max(2, sb.border_width_left))
+			b.add_theme_stylebox_override(st, sb)
 
 ## Fill the boon's number into its description (v1 showed the raw "%d").
 func _boon_desc(b: Dictionary, rarity: String) -> String:
@@ -731,7 +786,7 @@ func show_title(main) -> void:
 		b.custom_minimum_size = Vector2(520, 66)
 		b.add_theme_font_override("font", FONT_HEAD)
 		b.add_theme_font_size_override("font_size", 32)
-	var keys := _lbl("Strike J / LMB  ·  Special K  ·  Cast L / RMB  ·  Dash Space  ·  Plea U  ·  Interact E  ·  Pause Esc", FONT_BODY, 22, Color(0.85, 0.8, 0.72), 4)
+	var keys := _lbl("Strike J / LMB  ·  Special K  ·  Cast L / RMB  ·  Dash Space  ·  Plea U  ·  Interact E  ·  Pause Esc", FONT_BOLD, 27, Color(0.92, 0.87, 0.78), 6)
 	keys.position = Vector2(112, 1010)
 	root.add_child(keys)
 	_focus_first(v)

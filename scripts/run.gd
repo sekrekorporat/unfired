@@ -92,7 +92,9 @@ func _build_room(type: String) -> void:
 
 func _rand_pos() -> Vector3:
 	var h := ROOM * 0.5 - 2.0
-	return Vector3(randf_range(-h, h), 0, randf_range(-h, -1.0))
+	# iter-02: rooms grew to 26 m, so spawn the pack in the middle band (not on the far wall) —
+	# it starts on screen with the hero, like a Hades encounter
+	return Vector3(randf_range(-h * 0.6, h * 0.6), 0, randf_range(-6.0, 2.0))
 
 # ---------- combat ----------
 func _start_combat(types: Array) -> void:
@@ -297,6 +299,7 @@ func _start_boss() -> void:
 	boss.global_position = Vector3(0, 0, -5)
 	boss.boss_defeated.connect(_on_boss_dead)
 	boss.boss_hp.connect(func(h, m): if ui: ui.set_boss_hp(h, m))
+	if ui: ui.set_boss_hp(boss.hp, boss.maxhp)   # iter-01 eval: no boss bar until the first hit
 
 func spawn_adds(n: int, at: Vector3) -> void:
 	for i in n:

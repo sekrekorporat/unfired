@@ -21,6 +21,17 @@ var _busy_until := 0.0
 var _cur := ""
 var dead := false
 var glows: Array = []        # emissive parts (phase / wind-up pulses)
+## v2.2 (sean msg 37795 "character/npc model can be better"): the player and the speaking gods wear a
+## sculpted CC0 Quaternius "Universal Base Characters" body (real face, eyes, brows, hair) skinned onto
+## the same UAL skeleton, so every animation still works. Enemies stay clay constructs.
+const Q_BASE_M := "res://art/chars/q/base/Superhero_Male_FullBody.gltf"
+const Q_BASE_F := "res://art/chars/q/base/Superhero_Female_FullBody.gltf"
+const Q_FP := "res://art/chars/q/outfits/Female_Peasant.gltf"
+const Q_MP := "res://art/chars/q/outfits/Male_Peasant.gltf"
+const Q_FR := "res://art/chars/q/outfits/Female_Ranger.gltf"
+const Q_MR := "res://art/chars/q/outfits/Male_Ranger.gltf"
+const Q_KINDS := ["player", "ananke", "boreas", "hephaestus", "demeter", "nyx", "charon", "hades"]
+var q_on := false
 
 func build(k: String) -> void:
 	kind = k
@@ -32,6 +43,7 @@ func build(k: String) -> void:
 	for a in LOOPS:
 		if ap.has_animation(a):
 			ap.get_animation(a).loop_mode = Animation.LOOP_LINEAR
+	q_on = k in Q_KINDS and ResourceLoader.exists(Q_BASE_M)
 	match k:
 		"player": _dress_player()
 		"lunger": _dress_lunger()
@@ -48,6 +60,108 @@ func build(k: String) -> void:
 func _skin(c: Color, rim := 0.5, out_w := 0.012) -> void:
 	body_mat = Clay.mat(c, rim, true, out_w)
 	body_mesh.material_override = body_mat
+
+## Swap the mannequin for a sculpted CC0 body. clay=true: the whole body in clay (the player, an
+## unfired clay child with a real sculpted face); otherwise textured skin tinted by `tint`.
+func _q_body(female: bool, tint: Color, hair: Array = [], hair_col := Color(0.15, 0.1, 0.08), clay := false) -> void:
+	var ps: PackedScene = load(Q_BASE_F if female else Q_BASE_M)
+	if ps == null: return
+	body_mesh.visible = false
+	var q := ps.instantiate()
+	var meshes := q.find_children("*", "MeshInstance3D", true, false)
+	var head_bind := Transform3D.IDENTITY
+	for m in meshes:
+		var sk: Skin = (m as MeshInstance3D).skin
+		if sk:
+			for i in sk.get_bind_count():
+				if sk.get_bind_name(i) == "Head": head_bind = sk.get_bind_pose(i)
+	for m0 in meshes:
+		var m := m0 as MeshInstance3D
+		var xf := Transform3D.IDENTITY
+		var n: Node = m
+		while n != null and n != q:
+			if n is Node3D: xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		m.get_parent().remove_child(m)
+		m.owner = null
+		_q_mats(m, tint, hair_col, clay)
+		if m.skin:
+			skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
+		else:
+			_q_head(m, head_bind * xf)
+	q.free()
+	for h in hair:
+		var hp: PackedScene = load("res://art/chars/q/hair/%s.gltf" % h)
+		if hp == null: continue
+		var hq := hp.instantiate()
+		for m0 in hq.find_children("*", "MeshInstance3D", true, false):
+			var m := m0 as MeshInstance3D
+			m.get_parent().remove_child(m); m.owner = null
+			_q_mats(m, tint, hair_col, clay)
+			_q_head(m, head_bind * m.transform)
+		hq.free()
+
+## Layer CC0 Quaternius outfit pieces (meshes whose name contains one of `parts`) over the body,
+## tinted to the speaker's colour. Bare-skin surfaces of the outfit are hidden (the body shows).
+func _q_garment(path: String, parts: Array, tint: Color) -> void:
+	if not q_on: return
+	var ps: PackedScene = load(path)
+	if ps == null: return
+	var q := ps.instantiate()
+	var none := StandardMaterial3D.new()
+	none.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; none.albedo_color = Color(0, 0, 0, 0)
+	for m0 in q.find_children("*", "MeshInstance3D", true, false):
+		var m := m0 as MeshInstance3D
+		var hit := false
+		for pt in parts:
+			if String(m.name).contains(pt): hit = true
+		if not hit or m.skin == null: continue
+		m.get_parent().remove_child(m); m.owner = null
+		for si in m.mesh.get_surface_count():
+			var src := m.get_active_material(si)
+			var nm := String(src.resource_name) if src else ""
+			if nm.contains("Regular"):
+				m.set_surface_override_material(si, none); continue
+			if src is BaseMaterial3D:
+				var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+				d.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+				d.specular_mode = BaseMaterial3D.SPECULAR_TOON
+				d.rim_enabled = true; d.rim = 0.5; d.rim_tint = 0.5
+				d.albedo_color = tint
+				d.grow = true; d.grow_amount = 0.022   # the CC0 outfits fit a slimmer body than the hero base
+				d.next_pass = Clay.ink(0.03)
+				m.set_surface_override_material(si, d)
+		skel.add_child(m); m.transform = Transform3D.IDENTITY; m.skeleton = NodePath("..")
+	q.free()
+
+func _q_head(m: MeshInstance3D, xf: Transform3D) -> void:
+	var ba := BoneAttachment3D.new(); ba.bone_name = "Head"
+	skel.add_child(ba)
+	ba.add_child(m)
+	m.transform = xf
+
+func _q_mats(m: MeshInstance3D, tint: Color, hair_col: Color, clay: bool) -> void:
+	for si in m.mesh.get_surface_count():
+		var src := m.get_active_material(si)
+		var nm := String(src.resource_name) if src else ""
+		var is_hair := nm.contains("Hair")
+		var is_eye := nm.contains("Eye")
+		var mt: Material
+		if clay and not is_eye:
+			mt = body_mat if not is_hair else Clay.mat(hair_col, 0.7, false, 0.008)
+		elif src is BaseMaterial3D:
+			var d := (src as BaseMaterial3D).duplicate() as BaseMaterial3D
+			d.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+			d.specular_mode = BaseMaterial3D.SPECULAR_TOON
+			d.rim_enabled = true; d.rim = 0.45; d.rim_tint = 0.5
+			if is_hair: d.albedo_color = hair_col
+			elif not is_eye:
+				d.albedo_color = tint
+				d.next_pass = Clay.ink(0.008)
+			mt = d
+		else:
+			mt = src
+		m.set_surface_override_material(si, mt)
 
 # --- attach helpers -------------------------------------------------------
 func _skel_to_rig() -> Transform3D:
@@ -92,6 +206,7 @@ func _dress_player() -> void:
 	# The clay child: pale unfired clay, teal glaze sash, an ember heart and ember crown.
 	scale = Vector3.ONE * 0.86
 	_skin(Color(0.82, 0.66, 0.52), 0.7)
+	_q_body(false, Color(0.82, 0.66, 0.52), ["Hair_SimpleParted"], Color(0.42, 0.30, 0.22), true)
 	var glaze := Clay.mat(Color(0.16, 0.52, 0.56), 0.8)
 	var dark := Clay.mat(Color(0.12, 0.10, 0.12), 0.6)
 	# sash across the chest + belt
@@ -228,14 +343,16 @@ func _dress_ananke() -> void:
 	# Ananke, the Potter: tall robed figure, indigo glaze robe, gold thread, veiled hood.
 	scale = Vector3.ONE * 0.98
 	_skin(Color(0.78, 0.70, 0.60), 0.6)
+	_q_body(true, Color(0.95, 0.90, 0.86), ["Hair_Long"], Color(0.86, 0.84, 0.80))
 	var robe := Clay.mat(Color(0.20, 0.16, 0.36), 0.75)
 	var gold := Clay.mat(Color(0.92, 0.72, 0.32), 0.9)
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
 	attach("pelvis", _part(Clay._cyl(0.47, 0.5, 0.05, 20), gold), Vector3(0, -0.9, 0))
-	attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
+	if not q_on: attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
 	_eyes(Color(1.0, 0.85, 0.45), 3.0)
 	attach("Head", _glow_part(Clay._cyl(0.2, 0.2, 0.015, 20), Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
-	attach("spine_03", _part(Clay._box(Vector3(0.44, 0.05, 0.3)), gold), Vector3(0, 0.08, 0))
+	if not q_on: attach("spine_03", _part(Clay._box(Vector3(0.44, 0.05, 0.3)), gold), Vector3(0, 0.08, 0))
+	_q_garment(Q_FP, ["Body"], Color(0.42, 0.36, 0.78))
 	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
 
 
@@ -244,37 +361,50 @@ func _dress_ananke() -> void:
 func _robe(robe: Material, trim: Material, flare := 0.46, hood := true) -> void:
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
 	attach("pelvis", _part(Clay._cyl(flare+0.01, flare+0.04, 0.05, 20), trim), Vector3(0, -0.9, 0))
-	attach("spine_03", Clay.pot([Vector2(0.0,0.16), Vector2(0.17,0.15), Vector2(0.24,0.0), Vector2(0.2,-0.25), Vector2(0.0,-0.25)], robe), Vector3(0, 0.0, 0))
-	attach("spine_03", _part(Clay._box(Vector3(0.46, 0.05, 0.3)), trim), Vector3(0, 0.1, 0))
-	if hood:   # set back so the face shows in close-ups
+	if not q_on:   # the sculpted bodies wear a CC0 outfit top instead
+		attach("spine_03", Clay.pot([Vector2(0.0,0.16), Vector2(0.17,0.15), Vector2(0.24,0.0), Vector2(0.2,-0.25), Vector2(0.0,-0.25)], robe), Vector3(0, 0.0, 0))
+		attach("spine_03", _part(Clay._box(Vector3(0.46, 0.05, 0.3)), trim), Vector3(0, 0.1, 0))
+	if hood and not q_on:   # set back so the face shows in close-ups
 		attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
 
 func _eyes(c: Color, e := 3.0, y := 0.1, z := 0.11, sep := 0.042) -> void:
+	if q_on: return   # the sculpted body has a real face
 	attach("Head", _glow_part(Clay._sph(0.017), c, e, Vector3.ZERO, Vector3(1.3, 0.8, 0.6)), Vector3(-sep, y, z))
 	attach("Head", _glow_part(Clay._sph(0.017), c, e, Vector3.ZERO, Vector3(1.3, 0.8, 0.6)), Vector3(sep, y, z))
+	# v2.1 iter 2: sculpted brows, nose and mouth so portrait faces aren't blank
+	var ink := Clay.mat(Color(0.16, 0.10, 0.10), 0.3)
+	var skin_col: Color = body_mat.albedo_color if body_mat else Color(0.8, 0.65, 0.55)
+	attach("Head", _part(Clay._box(Vector3(0.05, 0.011, 0.014)), ink), Vector3(-sep - 0.003, y + 0.03, z - 0.004), Vector3(0, 0, -10))
+	attach("Head", _part(Clay._box(Vector3(0.05, 0.011, 0.014)), ink), Vector3(sep + 0.003, y + 0.03, z - 0.004), Vector3(0, 0, 10))
+	attach("Head", _part(Clay._sph(0.014), Clay.mat(skin_col.darkened(0.15), 0.6), Vector3.ZERO, Vector3(0.8, 1.25, 1.0)), Vector3(0, y - 0.033, z))
+	attach("Head", _part(Clay._box(Vector3(0.048, 0.009, 0.012)), Clay.mat(Color(0.35, 0.12, 0.12), 0.4)), Vector3(0, y - 0.066, z - 0.008))
 
 func _dress_npc(k: String) -> void:
 	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
 	match k:
 		"boreas":
 			_skin(Color(0.70, 0.80, 0.88), 0.8)
+			_q_body(false, Color(0.80, 0.90, 1.0), ["Hair_Long", "Hair_Beard"], Color(0.88, 0.93, 1.0))
 			var robe := Clay.mat(Color(0.30, 0.50, 0.70), 0.8); var trim := Clay.mat(Color(0.92, 0.96, 1.0), 0.9)
 			_robe(robe, trim, 0.5, false)
+			_q_garment(Q_MP, ["Body"], Color(0.62, 0.80, 1.0))
 			for i in 7:   # crown of ice
 				var a := -1.2 + i * 0.4
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.035, 0.22 - abs(a) * 0.06, 5), Color(0.6, 0.9, 1.0), 2.5), Vector3(sin(a) * 0.12, 0.2, -cos(a) * 0.05), Vector3(-10, 0, -a * 22))
-			attach("Head", _part(Clay._sph(0.11), trim, Vector3.ZERO, Vector3(0.78, 0.7, 0.5)), Vector3(0, 0.04, 0.08))   # frost beard
+			if not q_on: attach("Head", _part(Clay._sph(0.11), trim, Vector3.ZERO, Vector3(0.74, 0.62, 0.45)), Vector3(0, -0.035, 0.065))   # frost beard
 			_eyes(Color(0.6, 0.95, 1.0), 4.0)
 			var ring := _glow_part(Clay._cyl(0.36, 0.36, 0.02, 24), Color(0.7, 0.92, 1.0), 1.4)
 			attach("spine_03", ring, Vector3(0, 0.1, -0.12), Vector3(80, 0, 0))
 		"hephaestus":
 			scale = Vector3.ONE * 1.08
 			_skin(Color(0.45, 0.30, 0.22), 0.5)
+			_q_body(false, Color(0.78, 0.62, 0.52), ["Hair_Buzzed", "Hair_Beard"], Color(0.14, 0.09, 0.07))
 			var lea := Clay.mat(Color(0.36, 0.20, 0.12), 0.5); var bron := Clay.mat(Color(0.75, 0.50, 0.25), 0.9)
 			attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.22,0.12), Vector2(0.3,-0.3), Vector2(0.34,-0.55), Vector2(0.0,-0.55)], lea), Vector3.ZERO)
 			attach("spine_02", _part(Clay._box(Vector3(0.36, 0.5, 0.06)), lea), Vector3(0, 0.0, 0.14))
-			attach("spine_03", _part(Clay._box(Vector3(0.62, 0.08, 0.32)), bron), Vector3(0, 0.12, 0))
-			attach("Head", _part(Clay._sph(0.13), Clay.mat(Color(0.14, 0.09, 0.07), 0.4), Vector3.ZERO, Vector3(0.7, 0.62, 0.45)), Vector3(0, 0.04, 0.08))  # beard
+			if not q_on: attach("spine_03", _part(Clay._box(Vector3(0.62, 0.08, 0.32)), bron), Vector3(0, 0.12, 0))
+			_q_garment(Q_MR, ["Bracer", "Belt_1"], Color(0.80, 0.55, 0.35))
+			if not q_on: attach("Head", _part(Clay._sph(0.13), Clay.mat(Color(0.14, 0.09, 0.07), 0.4), Vector3.ZERO, Vector3(0.66, 0.55, 0.42)), Vector3(0, -0.04, 0.065))  # beard
 			_eyes(Color(1.0, 0.6, 0.2), 4.0)
 			var ham := Node3D.new()
 			ham.add_child(_part(Clay._cyl(0.025, 0.025, 0.6, 8), lea, Vector3(0, 0, 0.0)))
@@ -283,8 +413,10 @@ func _dress_npc(k: String) -> void:
 			attach("hand_r", ham, Vector3(0, 0, 0.02))
 		"demeter":
 			_skin(Color(0.80, 0.68, 0.55), 0.6)
+			_q_body(true, Color(1.0, 0.92, 0.84), ["Hair_Buns"], Color(0.70, 0.52, 0.22))
 			var robe := Clay.mat(Color(0.30, 0.48, 0.22), 0.75); var gold := Clay.mat(Color(0.92, 0.76, 0.35), 0.9)
 			_robe(robe, gold, 0.48, true)
+			_q_garment(Q_FP, ["Body"], Color(0.62, 0.90, 0.48))
 			_eyes(Color(0.15, 0.3, 0.1), 1.0)
 			for i in 9:   # wheat crown
 				var a := -1.3 + i * 0.325
@@ -296,8 +428,10 @@ func _dress_npc(k: String) -> void:
 		"nyx":
 			scale = Vector3.ONE * 1.02
 			_skin(Color(0.55, 0.50, 0.68), 0.8)
+			_q_body(true, Color(0.80, 0.76, 0.92), ["Hair_Long"], Color(0.10, 0.07, 0.16))
 			var robe := Clay.mat(Color(0.12, 0.08, 0.20), 0.8); var trim := Clay.mat(Color(0.55, 0.40, 0.85), 0.9)
 			_robe(robe, trim, 0.58, true)
+			_q_garment(Q_FP, ["Body"], Color(0.40, 0.28, 0.62)); _q_garment(Q_FR, ["Pauldron"], Color(0.55, 0.42, 0.85))
 			_eyes(Color(0.85, 0.75, 1.0), 4.0)
 			attach("Head", _glow_part(Clay._cyl(0.24, 0.24, 0.015, 24), Color(0.75, 0.6, 1.0), 2.2), Vector3(0, 0.2, -0.08), Vector3(-75, 0, 0))
 			for i in 9:   # stars sewn into the robe
@@ -306,8 +440,10 @@ func _dress_npc(k: String) -> void:
 		"charon":
 			scale = Vector3.ONE * 1.06
 			_skin(Color(0.30, 0.24, 0.36), 0.6)
+			_q_body(false, Color(0.62, 0.56, 0.70), ["Hair_Buzzed"], Color(0.20, 0.18, 0.24))
 			var robe := Clay.mat(Color(0.18, 0.12, 0.26), 0.7); var trim := Clay.mat(Color(0.75, 0.62, 0.30), 0.8)
-			_robe(robe, trim, 0.5, true)
+			_robe(robe, trim, 0.5, not q_on)
+			_q_garment(Q_MP, ["Body"], Color(0.36, 0.28, 0.48)); _q_garment(Q_MR, ["Pauldron", "Hood"], Color(0.42, 0.34, 0.55))
 			attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.05, 0.03, 0.07), 0.3), Vector3.ZERO, Vector3(1.0, 1.1, 0.7)), Vector3(0, 0.0, 0.08))
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(-0.045, 0.03, 0.15))
 			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(0.045, 0.03, 0.15))
@@ -318,14 +454,17 @@ func _dress_npc(k: String) -> void:
 		"hades":
 			scale = Vector3.ONE * 1.1
 			_skin(Color(0.52, 0.46, 0.44), 0.5)
+			_q_body(false, Color(0.86, 0.80, 0.80), ["Hair_SimpleParted", "Hair_Beard"], Color(0.08, 0.06, 0.07))
 			var robe := Clay.mat(Color(0.10, 0.06, 0.07), 0.6); var crim := Clay.mat(Color(0.55, 0.10, 0.08), 0.7)
 			_robe(robe, crim, 0.56, false)
-			attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
-			attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))
+			if not q_on:
+				attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
+				attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))
+			_q_garment(Q_MP, ["Body"], Color(0.30, 0.12, 0.12)); _q_garment(Q_MR, ["Pauldron"], Color(0.70, 0.22, 0.16))
 			for i in 5:   # dying ember crown
 				var a := -0.8 + i * 0.4
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.03, 0.2, 5), Color(1.0, 0.3, 0.12), 2.5), Vector3(sin(a) * 0.11, 0.2, -cos(a) * 0.03), Vector3(-10, 0, -a * 25))
-			attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.12, 0.10, 0.10), 0.4), Vector3.ZERO, Vector3(0.75, 0.72, 0.5)), Vector3(0, 0.035, 0.08))   # beard
+			if not q_on: attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.12, 0.10, 0.10), 0.4), Vector3.ZERO, Vector3(0.7, 0.62, 0.45)), Vector3(0, -0.04, 0.065))   # beard
 			_eyes(Color(1.0, 0.35, 0.2), 4.0)
 			attach("spine_03", _glow_part(Clay._box(Vector3(0.02, 0.3, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0.05, 0.0, 0.16), Vector3(0, 0, 18))   # crack
 

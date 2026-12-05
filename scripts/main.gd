@@ -122,6 +122,14 @@ func _process(dt: float) -> void:
 		# soft framing: during the boss fight lean the camera toward the Kilnwarden
 		if run != null and is_instance_valid(run) and "boss" in run and run.boss != null and is_instance_valid(run.boss):
 			fp = fp.lerp(run.boss.global_position, 0.38)
+		elif screen == "run":
+			# iter-01 eval: spawned enemies sat on the top edge of the frame. Lean a little toward
+			# the pack (nearby enemies only) so the fight is on screen; the hero stays near centre.
+			var sum := Vector3.ZERO; var n := 0
+			for e in get_tree().get_nodes_in_group("enemy"):
+				if is_instance_valid(e) and e is Node3D and (e as Node3D).global_position.distance_to(focus.global_position) < 20.0:
+					sum += (e as Node3D).global_position; n += 1
+			if n > 0: fp = fp.lerp(sum / n, 0.35)
 		var want := fp + cam_offset()
 		cam.global_position = cam.global_position.lerp(want, clamp(dt*CAM_LERP, 0, 1))
 

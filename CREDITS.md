@@ -35,5 +35,16 @@ plot, text, art or music are used.
 ## Fonts (v2.1)
 - Alegreya SC (Bold, Medium) and Alegreya Sans (Bold, Medium) by Huerta Tipográfica / Juan Pablo del Peral — SIL Open Font License 1.1 (art/fonts/OFL-AlegreyaSC.txt, OFL-AlegreyaSans.txt). From github.com/google/fonts.
 
-## Portraits (v2.1)
-- art/portraits/*.png are rendered from the game's own procedural clay rigs (tools/portraits.tscn). Placeholder, no third-party art.
+## Fonts (v2.2)
+- Fira Sans (Medium, SemiBold, Bold) by Carrois Apostrophe / Mozilla — SIL Open Font License 1.1 (art/fonts/OFL-FiraSans.txt). Used for all body/dialogue/HUD text for readability; Alegreya SC stays for titles.
+
+## Character models (v2.2)
+- **Quaternius "Universal Base Characters"** (Superhero_Male/Female_FullBody, hair, beards, brows) and
+  **"Modular Character Outfits – Fantasy"** (Peasant and Ranger pieces), **CC0 1.0** (public domain) —
+  https://quaternius.itch.io. Files: `art/chars/q/`. They share the Universal Animation Library
+  skeleton, so `scripts/rig.gd` skins them onto the mannequin rig: the player (in clay) and the
+  speaking gods use them; enemies and the Kilnwarden stay procedural clay constructs.
+  Textures were resized to 1024 px; materials are re-tinted, toon-shaded and ink-outlined in code.
+
+## Portraits (v2.1, v2.2)
+- art/portraits/*.png are rendered in-engine from the game's own rigs (tools/portraits.tscn), using the CC0 models above from v2.2. Placeholder, no third-party game art.
