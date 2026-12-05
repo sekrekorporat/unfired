@@ -78,12 +78,13 @@ const LIB := {
 				"upperarm_l": Vector3(0.3, -0.72, 0.6), "lowerarm_l": Vector3(-0.95, 0.28, 0.12), "hand_l": Vector3(-0.9, 0.3, -0.25)},
 			"turn": [["spine_03", X, -4.0], ["Head", X, -12.0], ["Head", Y, 10.0], ["Head", Z, -4.0]],
 			"prop": {"dir": Vector3(0.35, 0.85, -0.3), "grip": -0.1}},
-		# offer: sickle lowered, the left hand opened to you, head tilted (warmth wins)
+		# offer: the sheaf held low, ears up and toward you (round 4 pass 2: it hung ears-down, a leftover of the old
+		# "sickle lowered" prop direction), the left hand opened to you, head tilted (warmth wins)
 		"offer": {"clip": "Idle", "t": 1.0,
 			"aim": {"upperarm_r": Vector3(-0.25, -0.95, 0.1), "lowerarm_r": Vector3(-0.15, -0.75, 0.6),
 				"upperarm_l": Vector3(0.42, -0.42, 0.8), "lowerarm_l": Vector3(0.38, 0.12, 0.92), "hand_l": Vector3(0.4, 0.25, 0.88)},
 			"turn": [["spine_02", Y, 10.0], ["Head", Z, -12.0], ["Head", Y, 10.0], ["Head", X, 4.0]],
-			"prop": {"dir": Vector3(-0.2, -0.6, 0.8), "grip": -0.12}},
+			"prop": {"dir": Vector3(-0.2, 0.6, 0.75), "grip": -0.12}},
 		# upgrade: both hands open at the chest as if something blooms between them
 		"upgrade": {"clip": "Idle", "t": 0.5,
 			"aim": {"upperarm_r": Vector3(-0.4, -0.55, 0.7), "lowerarm_r": Vector3(-0.35, 0.6, 0.7),
