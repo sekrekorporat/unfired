@@ -36,16 +36,31 @@ def tone(f, dur, kind="sine"):
 
 def noise(dur): return np.random.uniform(-1,1,int(dur*SR))
 
+# Round 4 (SOUND 3 package item 2): a 50 ms transient (band noise 2-4 kHz, 20 ms decay) on hit/heavy/hurt/explode so contact
+# "clicks" through the music bass. Own RNG: the shared np.random sequence (and so the other voices) is unchanged.
+_rt = np.random.default_rng(20261207)
+TR_GAIN = 10**(-8/20)          # -8 dB under the body
+# tuned so each lands >= 10 % of its energy at 1-4 kHz (a 15 ms layer at -8 dB only reached 1-3 %)
+HIT_TR, HEAVY_TR, HURT_TR, EXPLODE_TR = 2.0, 2.7, 2.6, 1.8
+def transient(n, gain=TR_GAIN, dur=0.05, tau=0.02):
+    m=min(n,int(dur*SR)); x=np.zeros(n)
+    X=np.fft.rfft(_rt.uniform(-1,1,m)); f=np.fft.rfftfreq(m,1/SR); X[(f<2000)|(f>4000)]=0
+    y=np.fft.irfft(X,m); y/=np.max(np.abs(y))+1e-9
+    x[:m]=y*np.exp(-np.arange(m)/SR/tau)*gain
+    return x
+
 def hit():
     d=0.14; t=np.linspace(0,d,int(d*SR),False)
     body = np.sin(2*np.pi*np.linspace(220,90,len(t))*t)      # thud sweep
     crack = noise(d)*np.exp(-t*40)                            # clay crack
-    return (0.6*body + 0.4*crack)*env(len(t),0.001,0.11)
+    x=(0.6*body + 0.4*crack)*env(len(t),0.001,0.11)
+    return x + transient(len(t), HIT_TR)
 
 def heavy():
     d=0.22; t=np.linspace(0,d,int(d*SR),False)
     body=np.sin(2*np.pi*np.linspace(160,60,len(t))*t)
-    return (0.8*body+0.3*noise(d)*np.exp(-t*25))*env(len(t),0.001,0.2)
+    x=(0.8*body+0.3*noise(d)*np.exp(-t*25))*env(len(t),0.001,0.2)
+    return x + transient(len(t), HEAVY_TR)
 
 def dash():
     d=0.18; t=np.linspace(0,d,int(d*SR),False)
@@ -54,8 +69,11 @@ def dash():
     return (0.7*sweep+whoosh)*env(len(t),0.002,0.16)
 
 def hurt():
-    d=0.2; t=np.linspace(0,d,int(d*SR),False)
-    return (np.sin(2*np.pi*np.linspace(300,120,len(t))*t)+0.3*noise(d)*np.exp(-t*20))*env(len(t),0.001,0.18)
+    # round 4: downward bend 500 -> 250 Hz (was 300 -> 120) so it stops sounding like "hit", + transient
+    d=0.2; n=int(d*SR); t=np.linspace(0,d,n,False)
+    ph=2*np.pi*np.cumsum(np.linspace(500,250,n))/SR
+    x=(np.sin(ph)+0.3*noise(d)*np.exp(-t*20))*env(n,0.001,0.18)
+    return x + transient(n, HURT_TR)
 
 def death():
     d=0.8; t=np.linspace(0,d,int(d*SR),False)
@@ -111,7 +129,8 @@ def explode():
     y=y/(np.max(np.abs(y))+1e-9)
     boom=np.sin(2*np.pi*np.linspace(70,35,n)*t)
     crack=noise(d)*np.exp(-t*45)
-    return (0.7*y*np.exp(-t*6)+0.7*boom*np.exp(-t*5)+0.3*crack)*env(n,0.001,0.25)
+    x=(0.7*y*np.exp(-t*6)+0.7*boom*np.exp(-t*5)+0.3*crack)*env(n,0.001,0.25)
+    return x + transient(n, EXPLODE_TR)
 
 def shatter():
     # 0.30 s ceramic crack: 5 band-passed noise ticks (2-6 kHz) over a 180 Hz body

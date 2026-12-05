@@ -20,9 +20,10 @@ under `art/` and `audio/` is listed below with its source and licence (CC0, CC-B
   same rig (`scripts/rig.gd`, `scripts/pot.gd`, `scripts/clay.gd`). Own work.
 - **Rooms, hub, props, floors, abyss, weather and telegraph VFX** are built procedurally in code with
   our own shaders (`scripts/env.gd`, `scripts/fx.gd`, `scripts/clay.gd`). Own work, no textures.
-- **Portraits** `art/portraits/*.png` (ananke, boreas, charon, demeter, hades, hephaestus,
-  kilnwarden, nyx) are rendered in-engine from the game's own rigs and the CC0 models above by
-  `tools/portraits.tscn`. Own work (placeholder until the final art pass).
+- **Portraits**: 23 own renders, `art/portraits/*.png` (8 talk portraits: ananke, boreas, charon,
+  demeter, hades, hephaestus, kilnwarden, nyx; 11 pose variants: *_offer, *_upgrade, charon_trade,
+  hades_reach; 4 player_receive_*), rendered in-engine from the game's own rigs and the CC0 models
+  above by `tools/portraits.tscn`. Own work (placeholder until the final art pass).
 - **Icon** `icon.svg`: own work.
 - Look: toon-shaded `StandardMaterial3D` with triplanar mottling, rim light and an inverted-hull
   ink outline. Style reference: the *ideas* in Hades' art direction (see `docs/research_art.md`);
@@ -31,15 +32,15 @@ under `art/` and `audio/` is listed below with its source and licence (CC0, CC-B
 ## Fonts (all SIL Open Font License 1.1, licence texts in `art/fonts/`)
 - **Fira Sans** Medium, SemiBold, Bold — Carrois Apostrophe / Mozilla (`art/fonts/OFL-FiraSans.txt`).
   Loaded by `scripts/ui.gd` (body, dialogue, HUD) and `scripts/damage_number.gd`.
-- **Alegreya SC** Bold (loaded by `scripts/ui.gd` for titles) and Medium — Huerta Tipográfica /
-  Juan Pablo del Peral (`art/fonts/OFL-AlegreyaSC.txt`).
-- **Alegreya Sans** Bold, Medium — Huerta Tipográfica / Juan Pablo del Peral
-  (`art/fonts/OFL-AlegreyaSans.txt`). In the repo, not loaded by any script at present.
+- **Alegreya SC** Bold — Huerta Tipográfica / Juan Pablo del Peral (`art/fonts/OFL-AlegreyaSC.txt`).
+  Loaded by `scripts/ui.gd` for titles. (Alegreya SC Medium and Alegreya Sans Bold/Medium were never
+  loaded and were removed from the repo in round 4.)
 - All from https://github.com/google/fonts.
 
 ## Audio
 - **Sound effects** (`audio/sfx/*.ogg`: hit, heavy, dash, hurt, death, cast, clear, plea, special,
-  pickup, explode, shatter) = **own work**, synthesised by `tools/make_sfx.py` (NumPy → OGG).
+  pickup, explode, shatter, tell, ehurt, whiff, bossphase, ui) = **own work**, synthesised by
+  `tools/make_sfx.py` (NumPy → OGG). No samples, no third-party sounds.
 - **Music** (`audio/music/hub.ogg`, `run.ogg`, `boss.ogg`) = generated for this project on
   5 Dec 2026 with **Stable Audio Open Small** (Stability AI),
   https://huggingface.co/stabilityai/stable-audio-open-small — **Stability AI Community License**

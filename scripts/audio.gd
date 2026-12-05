@@ -10,6 +10,10 @@ const VOICES := 12
 const RETRIGGER_S := 0.03
 const XFADE_S := 0.6
 const SILENT_DB := -60.0
+## Round 4 (SOUND 3 package item 2): combat hits duck the music by 3 dB (30 ms down, 250 ms back) through an
+## Amplify effect on the Music bus, so the duck never fights the Options slider (it is never more than slider -3 dB).
+const DUCK_ON := ["hit", "heavy", "hurt", "explode", "bossphase"]
+const DUCK_DB := -3.0
 
 var sfx := {}            # name -> AudioStream
 var _music: AudioStreamPlayer          # the cue that is playing (or fading in)
@@ -23,7 +27,9 @@ var _tw_in: Tween
 var _tw_out: Tween
 var vol_master := 1.0
 var vol_music := 0.63    # -4.0 dB
-var vol_sfx := 0.81      # -1.8 dB
+var vol_sfx := 0.71      # -3.0 dB (round 4, SOUND 3 item 2: less level into the limiter; was 0.81 = -1.8 dB)
+var _duck_fx: AudioEffectAmplify
+var _tw_duck: Tween
 var cur_music := ""
 
 func _ready() -> void:
@@ -38,6 +44,7 @@ func _ready() -> void:
 		add_child(p)
 		_players.append(p)
 	_load_dir("res://audio/sfx")
+	_ensure_duck()
 	_apply_vol()
 
 func _process(delta: float) -> void:
@@ -72,6 +79,23 @@ func _load_dir(dir: String) -> void:
 				if s: sfx[key] = s
 		fn = d.get_next()
 
+func _ensure_duck() -> void:
+	var i := AudioServer.get_bus_index("Music")
+	if i < 0: return
+	for k in AudioServer.get_bus_effect_count(i):
+		if AudioServer.get_bus_effect(i, k) is AudioEffectAmplify:
+			_duck_fx = AudioServer.get_bus_effect(i, k); return
+	_duck_fx = AudioEffectAmplify.new()
+	_duck_fx.volume_db = 0.0
+	AudioServer.add_bus_effect(i, _duck_fx)
+
+func _duck() -> void:
+	if _duck_fx == null: return
+	if _tw_duck: _tw_duck.kill()
+	_tw_duck = create_tween().set_ignore_time_scale(true)   # hitstop must not stretch the duck
+	_tw_duck.tween_method(func(d: float): _duck_fx.volume_db = d, _duck_fx.volume_db, DUCK_DB, 0.03)
+	_tw_duck.tween_method(func(d: float): _duck_fx.volume_db = d, DUCK_DB, 0.0, 0.25)
+
 func play(name: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	if not sfx.has(name): return
 	if _last_play.has(name) and _t - float(_last_play[name]) < RETRIGGER_S: return
@@ -91,6 +115,7 @@ func play(name: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	p.volume_db = vol_db
 	_started[p] = _t
 	p.play()
+	if name in DUCK_ON: _duck()
 
 func busy_voices() -> int:
 	var n := 0
