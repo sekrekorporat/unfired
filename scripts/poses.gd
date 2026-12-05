@@ -50,12 +50,13 @@ const LIB := {
 			"turn": [["spine_03", X, -12.0], ["Head", X, -20.0], ["Head", Y, 10.0]]},
 	},
 	"hephaestus": {
-		# heavy, tired, kind: both hands stacked on the hammer's handle, hammer head on the ground, shoulders low
+		# heavy, tired, kind: hammer head on the ground at his side, the other hand rubbing the back of his neck,
+		# head down (round 3: was both hands stacked on the handle in front, the same block as Hades seated)
 		"talk": {"clip": "Idle", "t": 1.2,
-			"aim": {"upperarm_r": Vector3(-0.1, -0.78, 0.62), "lowerarm_r": Vector3(0.35, -0.55, 0.75), "hand_r": Vector3(0.4, -0.3, 0.85),
-				"upperarm_l": Vector3(0.12, -0.78, 0.62), "lowerarm_l": Vector3(-0.25, -0.5, 0.8), "hand_l": Vector3(-0.35, -0.3, 0.85)},
-			"turn": [["spine_01", X, 6.0], ["spine_03", X, 6.0], ["clavicle_l", Z, 6.0], ["clavicle_r", Z, -6.0], ["Head", X, 8.0], ["Head", Y, 12.0], ["Head", Z, 5.0]],
-			"prop": {"dir": Vector3(-0.05, -1.0, 0.12), "grip": 0.44}},
+			"aim": {"upperarm_r": Vector3(-0.3, -0.9, 0.15), "lowerarm_r": Vector3(-0.15, -0.75, 0.6), "hand_r": Vector3(-0.1, -0.6, 0.75),
+				"upperarm_l": Vector3(0.55, 0.55, -0.1), "lowerarm_l": Vector3(-0.95, -0.15, -0.25), "hand_l": Vector3(-0.8, 0.2, -0.3)},
+			"turn": [["spine_01", X, 6.0], ["spine_03", X, 6.0], ["clavicle_r", Z, -6.0], ["Head", X, 12.0], ["Head", Y, 14.0], ["Head", Z, -6.0]],
+			"prop": {"dir": Vector3(-0.25, -1.0, 0.25), "grip": 0.44}},
 		# offer: hammer leaning on the free hand side, the left hand held open to you
 		"offer": {"clip": "Idle", "t": 0.4,
 			"aim": {"upperarm_r": Vector3(-0.3, -0.85, 0.3), "lowerarm_r": Vector3(-0.1, -0.55, 0.8),
