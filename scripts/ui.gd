@@ -501,11 +501,21 @@ func _fit_card() -> void:
 	if st == null: return
 	var pb := dlg_plate.position.y + dlg_plate.get_combined_minimum_size().y
 	var mt := clampf(pb - dlg_card.position.y + 20.0, 30.0, 96.0)
-	if absf(st.content_margin_top - mt) > 0.5:
+	# round 4: a wrapped label does not grow by itself, so a 3-line text spilled 6 px out of its box (eval 3: 15/19 px
+	# margins). Size the text box by its real line count (+8 px) before sizing the card.
+	var th := 116.0
+	if dlg_txt and dlg_txt.text != "":
+		var n := dlg_txt.get_line_count()
+		var lh := float(dlg_txt.get_line_height())
+		th = maxf(116.0, n * lh + (n - 1) * float(dlg_txt.get_theme_constant("line_spacing")) + 8.0)
+		if n >= 3: mt += 6.0   # 3+ lines fill the box: keep >= 20 px under the nameplate (measured 24 / 27 px)
+	if absf(dlg_txt.custom_minimum_size.y - th) > 0.5:
+		dlg_txt.custom_minimum_size.y = th
+	if absf(st.content_margin_top - mt) > 0.5 or absf(dlg_card.custom_minimum_size.y - maxf(200.0, mt + th + st.content_margin_bottom)) > 0.5:
 		st.content_margin_top = mt
 		var o := dlg_card.get_node_or_null("Ornament")
 		if o: o.set("my", mt); o.queue_redraw()
-		var need := mt + 116.0 + st.content_margin_bottom
+		var need := mt + th + st.content_margin_bottom
 		dlg_card.custom_minimum_size.y = maxf(200.0, need)
 		dlg_card.reset_size()
 	if dlg_next:
