@@ -96,6 +96,7 @@ shader_type spatial;
 render_mode unshaded, fog_disabled;
 uniform vec3 glow_col : source_color;
 uniform vec3 deep_col : source_color;
+uniform float rim_r = 13.0;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -104,10 +105,14 @@ float noise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2
 void fragment() {
 	vec2 p = wp.xz * 0.16;
 	float n = noise(p + vec2(TIME * 0.03, TIME * 0.02)) * 0.6 + noise(p * 2.7 - vec2(TIME * 0.05, 0.0)) * 0.3 + noise(p * 7.0) * 0.1;
-	float veins = smoothstep(0.06, 0.0, abs(noise(p * 1.6 + TIME * 0.02) - 0.5));
+	// v2.1 (sean msg 37670 "change the background"): Hades-style dark void under the chamber —
+	// near-black depth with slow, faint mist and a dim glow only right under the floor's rim,
+	// instead of the bright lava veins (they fought the floor and the HUD for attention).
 	float r = length(wp.xz);
-	float nearfade = smoothstep(30.0, 11.0, r);
-	vec3 c = mix(deep_col, glow_col, pow(n, 2.6) * 0.55 * nearfade + veins * 0.35 * nearfade);
+	float nearfade = smoothstep(rim_r + 14.0, rim_r - 2.0, r);
+	float mist = pow(n, 2.2);
+	vec3 c = deep_col * (0.55 + 0.45 * mist);
+	c += glow_col * (pow(n, 3.0) * 0.22 * nearfade + 0.05 * nearfade);
 	ALBEDO = c;
 }
 """
@@ -134,13 +139,14 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	slab.mesh = bm; slab.material_override = fm
 	add.call(slab, Vector3(0, -1.5, 0))
 	var am := ShaderMaterial.new(); am.shader = _ashader()
-	am.set_shader_parameter("glow_col", B.abyss); am.set_shader_parameter("deep_col", B.fog * 0.35)
+	am.set_shader_parameter("glow_col", B.abyss * 0.8); am.set_shader_parameter("deep_col", B.fog * 0.22)
+	am.set_shader_parameter("rim_r", h * 1.2)
 	var ab := MeshInstance3D.new()
 	var pm := PlaneMesh.new(); pm.size = Vector2(140, 140)
 	ab.mesh = pm; ab.material_override = am
 	add.call(ab, Vector3(0, -6.0, 0))
 	# abyss up-light so the island rim catches the glow
-	var ul := OmniLight3D.new(); ul.light_color = B.abyss; ul.light_energy = 0.5; ul.omni_range = size * 0.7
+	var ul := OmniLight3D.new(); ul.light_color = B.abyss; ul.light_energy = 0.35; ul.omni_range = size * 0.7
 	add.call(ul, Vector3(h * 0.6, -3.0, h * 0.6))
 
 	# --- collision ring ---
@@ -210,6 +216,21 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	for fp in [Vector3(h + 4.0, 0, -h * 0.3), Vector3(-h * 0.3, 0, h + 4.0), Vector3(h + 3.5, 0, h + 3.5)]:
 		var sp := Clay._mi(Clay._cyl(0.15, 1.1, 6.0, 6), fg_m)
 		add.call(sp, fp + Vector3(0, -6.2, 0))
+	# --- v2.1: interior set pieces so the bigger Hades-scale floor isn't an empty plaza ---
+	# (south half only: enemies spawn in the north half; the player enters at z = h - 2)
+	if type in ["combat", "elite", "hub"] and size >= 24.0:
+		var spots := [Vector3(-h * 0.5, 0, h * 0.32), Vector3(h * 0.5, 0, h * 0.32)]
+		if type == "hub": spots = [Vector3(-h * 0.62, 0, -h * 0.55), Vector3(h * 0.62, 0, h * 0.62)]
+		for sp in spots:
+			var piece := Node3D.new()
+			piece.add_child(Clay._mi(Clay._box(Vector3(2.2, 0.35, 2.2)), trim_m, Vector3(0, 0.17, 0)))
+			piece.add_child(Clay._mi(Clay._box(Vector3(1.8, 0.5, 1.8)), stone_m, Vector3(0, 0.6, 0)))
+			var col := _column(stone_m, trim_m, 3.4, rng.randf() < 0.5, rng, 0.5); col.position.y = 0.85
+			piece.add_child(col)
+			add.call(piece, sp)
+			var ps := StaticBody3D.new(); var pc := CollisionShape3D.new(); var pb := BoxShape3D.new()
+			pb.size = Vector3(2.2, 2.0, 2.2); pc.shape = pb; pc.position = Vector3(0, 1.0, 0); ps.add_child(pc)
+			add.call(ps, sp)
 	# --- braziers in the four corners ---
 	for c in [Vector3(-h + 1.0, 0, -h + 1.0), Vector3(h - 1.0, 0, -h + 1.0), Vector3(-h + 1.0, 0, h - 1.0), Vector3(h - 1.0, 0, h - 1.0)]:
 		add.call(_brazier(B, stone_m, trim_m), c)

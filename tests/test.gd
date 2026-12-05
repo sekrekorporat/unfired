@@ -67,12 +67,22 @@ func _kill_all(heavy := true) -> void:
 
 func _run() -> void:
 	print("=== UNFIRED headless playthrough ===")
+	# ---- title (workshop backdrop) ----
+	main.show_title()
+	await _wait(8)
+	await _shot("00_title")
 	# ---- hub ----
 	main.show_hub()
 	await _wait(6)
 	_ok(main.screen == "hub", "entered hub")
 	_ok(main.hub != null and main.hub.player != null, "hub has a player")
+	main.ui.hide_dialogue(); await _wait(2)
 	await _shot("01_hub")
+	# conversation screen (full-height portrait + nameplate + text box)
+	main.ui.say("Ananke", "Back again, little pot? The Kiln-Under remembers every crack you carry. Go gently, and come home whole.")
+	await _wait(3)
+	await _shot("01b_talk")
+	main.ui.hide_dialogue(); await _wait(1)
 
 	# ---- open the meta menus once (wheel/ledger) to exercise them ----
 	main.ui.show_wheel(main.hub); await _wait(2); _ok(true, "wheel screen opens")

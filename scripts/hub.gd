@@ -6,14 +6,14 @@ extends Node3D
 signal start_run_requested
 signal focus_changed(node)
 
-const ROOM := 20.0
+const ROOM := 28.0   # v2.1: Hades-scale workshop
 
 var ui
 var player: Player
 var ananke: Node3D
-var door_pos := Vector3(0, 0, -8)
-var wheel_pos := Vector3(-6, 0, -2)
-var oath_pos := Vector3(6, 0, -2)
+var door_pos := Vector3(0, 0, -12.2)
+var wheel_pos := Vector3(-7, 0, -3)
+var oath_pos := Vector3(7, 0, -3)
 var _nodes := []
 var _prompt := ""
 
@@ -91,7 +91,7 @@ func world_add(n: Node) -> void:
 func _spawn_player() -> void:
 	player = preload("res://scripts/player.gd").new()
 	add_child(player)
-	player.global_position = Vector3(0, 0, 7)
+	player.global_position = Vector3(0, 0, 9)
 
 func _process(_dt: float) -> void:
 	for n in _nodes:

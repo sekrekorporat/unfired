@@ -28,7 +28,7 @@ func cam_offset() -> Vector3:
 ## Called by Env.build(): per-biome sky/ambient/fog/sun.
 func apply_biome(b: Dictionary) -> void:
 	if _env == null: return
-	_env.background_color = b.fog * 0.35
+	_env.background_color = b.fog * 0.15
 	_env.ambient_light_color = b.amb
 	_env.ambient_light_energy = 0.5
 	_env.fog_light_color = b.fog
@@ -136,9 +136,20 @@ func _clear_world() -> void:
 	hub = null; run = null; focus = null
 
 func show_title() -> void:
-	_clear_world(); screen = "title"; ui.show_title(self)
+	_clear_world(); screen = "title"
+	# v2.1 (sean msg 37670 "change the background"): the title sits over the workshop
+	# itself (Ananke at her wheel, braziers, abyss) instead of an empty void.
+	var bd := preload("res://scripts/hub.gd").new()
+	world.add_child(bd)
+	bd._build()
+	var anchor := Node3D.new(); anchor.position = Vector3(3.5, 0, 1.0)
+	world.add_child(anchor)
+	focus = anchor
+	cam.global_position = anchor.position + cam_offset()
+	ui.show_title(self)
 
 func show_hub() -> void:
+	if ui and String(ui.get("_modal_name")) == "title": ui._close_modal()
 	_clear_world()
 	screen = "hub"
 	hub = preload("res://scripts/hub.gd").new()

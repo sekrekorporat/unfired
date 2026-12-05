@@ -5,7 +5,7 @@ extends Node3D
 
 signal state_changed(label)
 
-const ROOM := 18.0
+const ROOM := 26.0   # v2.1: Hades-scale chamber (the floor overflows the screen, camera follows)
 
 var ui                      # set by main (the UI layer)
 var player: Player

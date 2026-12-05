@@ -2,65 +2,154 @@ extends CanvasLayer
 ## UI — HUD + every overlay, built in code (no .tscn). In group "hud".
 ## Run/Hub/Main call the show_*/hide_*/set_* methods. Overlays are also driveable
 ## headlessly because Run/Hub keep the authoritative logic and just notify the UI.
+##
+## v2.1 (sean msgs 37547/37670): Hades-style readable UI. New type (Alegreya SC headings,
+## Alegreya Sans body, both OFL), slate panels with a double gold frame and corner studs,
+## a slim health bar bottom-left, boon diamonds up the left edge, currencies bottom-right,
+## full-height character portraits in conversations, and a boon screen with the god's
+## portrait, a title banner and three cards. Layout ideas only: no Supergiant art or text.
 
 const WARM := Color(0.86, 0.47, 0.22)
-const BONE := Color(0.93, 0.88, 0.78)
-const INK := Color(0.08, 0.05, 0.05)
+const BONE := Color(0.95, 0.91, 0.83)
+const INK := Color(0.05, 0.035, 0.04)
+const GOLD := Color(0.86, 0.68, 0.36)
+const GOLD_HI := Color(1.0, 0.86, 0.55)
+const SLATE := Color(0.075, 0.07, 0.085, 0.96)
+const FONT_BODY := preload("res://art/fonts/AlegreyaSans-Medium.ttf")
+const FONT_BOLD := preload("res://art/fonts/AlegreyaSans-Bold.ttf")
+const FONT_HEAD := preload("res://art/fonts/AlegreyaSC-Bold.ttf")
+const FONT_SC := preload("res://art/fonts/AlegreyaSC-Medium.ttf")
+static var FONT_NUM: Font = FONT_BOLD
 
+## Who speaks: epithet (our own wording), accent colour, portrait file key.
+const SPEAKERS := {
+	"Ananke":     {"title":"The Potter · Fate's Hand",   "col":Color(0.92, 0.72, 0.32), "key":"ananke"},
+	"Boreas":     {"title":"God of the North Wind",      "col":Color(0.55, 0.80, 0.98), "key":"boreas"},
+	"Hephaestus": {"title":"God of the Forge",           "col":Color(1.00, 0.52, 0.20), "key":"hephaestus"},
+	"Demeter":    {"title":"Goddess of the Harvest",     "col":Color(0.55, 0.85, 0.40), "key":"demeter"},
+	"Nyx":        {"title":"Mother Night",               "col":Color(0.70, 0.55, 0.92), "key":"nyx"},
+	"Charon":     {"title":"The Ferryman",               "col":Color(0.62, 0.52, 0.85), "key":"charon"},
+	"Hades":      {"title":"The Dying God · Your Maker", "col":Color(0.90, 0.28, 0.22), "key":"hades"},
+	"Kilnwarden": {"title":"Keeper of the Heart",        "col":Color(1.00, 0.50, 0.15), "key":"kilnwarden"},
+}
+const SLOT_GLYPH := {"attack":"A", "special":"S", "cast":"C", "dash":"D", "plea":"P"}
+const SLOT_NAME := {"attack":"Attack", "special":"Special", "cast":"Cast", "dash":"Dash", "plea":"Plea"}
+
+var hud_root: Control       # whole in-game HUD (hidden on the title screen)
 var hp_bar: ProgressBar
 var plea_bar: ProgressBar
 var curr_lbl: Label
 var room_lbl: Label
-var boon_lbl: Label
+var boon_lbl: Label           # kept for tests/back-compat (hidden); the column below is what shows
+var boon_col: VBoxContainer
 var prompt_lbl: Label
 var boss_box: VBoxContainer
 var boss_bar: ProgressBar
-var dlg_box: PanelContainer
+var dlg_box: Control          # whole conversation layer (dim + portrait + nameplate + text box)
 var dlg_who: Label
+var dlg_title: Label
 var dlg_txt: Label
+var dlg_portrait: TextureRect
+var dlg_plate: PanelContainer
 var hp_lbl: Label
-var modal: PanelContainer      # the one active overlay
+var modal: Control            # the one active overlay
+var _dim: Control
 var paused := false
 var _modal_name := ""
+var _last_line := {"who":"", "text":""}
+var _room_tw: Tween
 
-const GOLD := Color(0.88, 0.66, 0.32)
-const FONT_BODY := preload("res://art/fonts/Marcellus-Regular.ttf")
-const FONT_HEAD := preload("res://art/fonts/Cinzel.ttf")
-static var FONT_NUM: FontVariation
+# ---------------------------------------------------------------- frame helpers
+## Ornament drawn over a panel: inner hairline inset, corner studs (Hades-like double frame).
+class Ornament extends Control:
+	var col := Color(0.86, 0.68, 0.36)
+	var inset := 7.0
+	func _ready() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+	func _draw() -> void:
+		var r := Rect2(Vector2(inset, inset), size - Vector2(inset, inset) * 2.0)
+		if r.size.x < 20 or r.size.y < 20: return
+		draw_rect(r, Color(col, 0.55), false, 1.0)
+		for c in [Vector2(0, 0), Vector2(size.x, 0), Vector2(0, size.y), size]:
+			var p: Vector2 = c
+			var d := 7.0
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0)]), col)
+			draw_colored_polygon(PackedVector2Array([p + Vector2(0, -3), p + Vector2(3, 0), p + Vector2(0, 3), p + Vector2(-3, 0)]), Color(0.1, 0.06, 0.04))
 
-## v2 look: inked gold-trimmed panels, Marcellus body text, Cinzel headings, outlined labels.
+## A boon / god diamond icon with a glyph in the middle.
+class Diamond extends Control:
+	var col := Color.WHITE
+	var glyph := ""
+	var font: Font
+	var fsize := 22
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+	func _draw() -> void:
+		var c := size * 0.5
+		var r: float = min(size.x, size.y) * 0.5 - 2.0
+		var pts := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+		draw_colored_polygon(pts, Color(0.06, 0.05, 0.07, 0.95))
+		var ri := r * 0.72
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -ri), c + Vector2(ri, 0), c + Vector2(0, ri), c + Vector2(-ri, 0)]), Color(col.darkened(0.45), 0.95))
+		pts.append(pts[0])
+		draw_polyline(pts, Color(0.86, 0.68, 0.36), 2.0, true)
+		if font and glyph != "":
+			var ts := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
+			draw_string_outline(font, c + Vector2(-ts.x * 0.5, ts.y * 0.32), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 5, Color(0, 0, 0, 0.9))
+			draw_string(font, c + Vector2(-ts.x * 0.5, ts.y * 0.32), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1, 0.96, 0.88))
+
+func _slate(alpha := 0.96, border := GOLD, bw := 2, margin := 22) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(SLATE.r, SLATE.g, SLATE.b, alpha)
+	s.border_color = border; s.set_border_width_all(bw)
+	s.set_corner_radius_all(1)
+	s.shadow_color = Color(0, 0, 0, 0.6); s.shadow_size = 12
+	s.set_content_margin_all(margin)
+	return s
+
+func _framed(p: PanelContainer, style: StyleBoxFlat = null) -> PanelContainer:
+	p.add_theme_stylebox_override("panel", style if style else _slate())
+	var o := Ornament.new()
+	p.add_child(o)
+	return p
+
+func _lbl(text: String, font: Font, size: int, col: Color, outline := 5) -> Label:
+	var l := Label.new(); l.text = text
+	l.add_theme_font_override("font", font)
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_constant_override("outline_size", outline)
+	return l
+
 func _make_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font = FONT_BODY
-	th.default_font_size = 22
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.085, 0.045, 0.055, 0.93)
-	panel.border_color = GOLD; panel.set_border_width_all(2)
-	panel.set_corner_radius_all(3)
-	panel.shadow_color = Color(0, 0, 0, 0.55); panel.shadow_size = 10
-	panel.set_content_margin_all(20)
-	th.set_stylebox("panel", "PanelContainer", panel)
-	th.set_stylebox("panel", "Panel", panel)
+	th.default_font_size = 24
+	th.set_stylebox("panel", "PanelContainer", _slate())
+	th.set_stylebox("panel", "Panel", _slate())
 	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
 		var b := StyleBoxFlat.new()
-		b.bg_color = {"normal": Color(0.17, 0.08, 0.08), "hover": Color(0.42, 0.17, 0.08), "pressed": Color(0.6, 0.28, 0.1), "focus": Color(0.3, 0.12, 0.08), "disabled": Color(0.1, 0.08, 0.08)}[st]
-		b.border_color = GOLD if st != "disabled" else Color(0.35, 0.3, 0.25)
-		b.set_border_width_all(1); b.border_width_bottom = 3
-		b.set_corner_radius_all(2)
-		b.content_margin_left = 16; b.content_margin_right = 16; b.content_margin_top = 7; b.content_margin_bottom = 7
-		if st == "focus": b.draw_center = false; b.border_color = Color(1.0, 0.85, 0.5)
+		b.bg_color = {"normal": Color(0.10, 0.09, 0.11, 0.95), "hover": Color(0.20, 0.15, 0.12, 0.98), "pressed": Color(0.32, 0.20, 0.10), "focus": Color(0.16, 0.12, 0.10), "disabled": Color(0.08, 0.07, 0.08)}[st]
+		b.border_color = Color(0.55, 0.43, 0.25) if st == "normal" else (GOLD_HI if st != "disabled" else Color(0.3, 0.27, 0.24))
+		b.set_border_width_all(1 if st == "normal" else 2)
+		b.set_corner_radius_all(1)
+		b.content_margin_left = 18; b.content_margin_right = 18; b.content_margin_top = 9; b.content_margin_bottom = 9
+		if st == "focus": b.draw_center = false
 		th.set_stylebox(st, "Button", b)
+	th.set_font("font", "Button", FONT_BOLD)
 	th.set_color("font_color", "Button", BONE)
-	th.set_color("font_hover_color", "Button", Color(1.0, 0.9, 0.7))
+	th.set_color("font_hover_color", "Button", GOLD_HI)
+	th.set_color("font_focus_color", "Button", GOLD_HI)
 	th.set_color("font_outline_color", "Button", INK)
 	th.set_constant("outline_size", "Button", 4)
 	th.set_color("font_outline_color", "Label", INK)
 	th.set_constant("outline_size", "Label", 5)
-	th.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0.6))
-	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.06, 0.03, 0.03, 0.9)
-	bg.border_color = Color(0.05, 0.02, 0.02); bg.set_border_width_all(2); bg.set_corner_radius_all(2)
-	var fill := StyleBoxFlat.new(); fill.bg_color = Color(0.82, 0.2, 0.12)
-	fill.border_color = Color(1.0, 0.55, 0.3); fill.border_width_top = 2; fill.set_corner_radius_all(2)
+	th.set_color("font_shadow_color", "Label", Color(0, 0, 0, 0.55))
+	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.04, 0.03, 0.03, 0.92)
+	bg.border_color = Color(0, 0, 0); bg.set_border_width_all(2)
+	var fill := StyleBoxFlat.new(); fill.bg_color = Color(0.80, 0.16, 0.12)
 	th.set_stylebox("background", "ProgressBar", bg)
 	th.set_stylebox("fill", "ProgressBar", fill)
 	th.set_color("font_outline_color", "ProgressBar", INK)
@@ -68,9 +157,6 @@ func _make_theme() -> Theme:
 	return th
 
 func _ready() -> void:
-	if FONT_NUM == null:
-		FONT_NUM = FontVariation.new(); FONT_NUM.base_font = FONT_HEAD
-		FONT_NUM.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
 	add_to_group("hud")
 	layer = 10
 	if get_tree() and get_tree().root: get_tree().root.theme = _make_theme()
@@ -81,122 +167,147 @@ func _ready() -> void:
 	Game.boons_changed.connect(_on_boons)
 
 # ---------------- HUD ----------------
+func _bar(w: float, h: float, fill: Color, top: Color) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.show_percentage = false
+	b.custom_minimum_size = Vector2(w, h)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var f := StyleBoxFlat.new(); f.bg_color = fill
+	f.border_color = top; f.border_width_top = 2
+	b.add_theme_stylebox_override("fill", f)
+	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.05, 0.03, 0.03, 0.92)
+	bg.border_color = Color(0.0, 0.0, 0.0, 0.95); bg.set_border_width_all(2)
+	bg.expand_margin_left = 2; bg.expand_margin_right = 2; bg.expand_margin_top = 2; bg.expand_margin_bottom = 2
+	b.add_theme_stylebox_override("background", bg)
+	return b
+
 func _build_hud() -> void:
 	var root := Control.new()
 	root.name = "HUD"
+	hud_root = root
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
-	# --- v2 HUD (Hades-like layout): health bottom-left with Plea gauge above it, boons stacked
-	# above that, currencies top-right, room nameplate top-centre. Big outlined text for readability.
-	var hp_frame := PanelContainer.new()
-	var hfs := StyleBoxFlat.new(); hfs.bg_color = Color(0.05, 0.02, 0.03, 0.85)
-	hfs.border_color = GOLD; hfs.set_border_width_all(2); hfs.set_corner_radius_all(3)
-	hfs.set_content_margin_all(8); hfs.shadow_color = Color(0, 0, 0, 0.6); hfs.shadow_size = 6
-	hp_frame.add_theme_stylebox_override("panel", hfs)
-	hp_frame.position = Vector2(36, 1080 - 128)
-	root.add_child(hp_frame)
-	var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 6)
-	hp_frame.add_child(hv)
-	var hrow := HBoxContainer.new(); hrow.add_theme_constant_override("separation", 12)
-	hv.add_child(hrow)
-	hp_lbl = Label.new(); hp_lbl.text = "80 / 80"
-	hp_lbl.add_theme_font_override("font", FONT_NUM)
-	hp_lbl.add_theme_font_size_override("font_size", 34)
-	hp_lbl.add_theme_color_override("font_color", Color(1.0, 0.93, 0.85))
-	hp_lbl.add_theme_constant_override("outline_size", 8)
-	hp_lbl.custom_minimum_size = Vector2(150, 0)
-	hrow.add_child(hp_lbl)
-	hp_bar = ProgressBar.new()
-	hp_bar.min_value = 0; hp_bar.max_value = 80; hp_bar.value = 80
-	hp_bar.show_percentage = false
-	hp_bar.custom_minimum_size = Vector2(380, 30)
-	hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var hpf := StyleBoxFlat.new(); hpf.bg_color = Color(0.82, 0.16, 0.10); hpf.set_corner_radius_all(2)
-	hpf.border_color = Color(1.0, 0.55, 0.35); hpf.border_width_top = 2
-	hp_bar.add_theme_stylebox_override("fill", hpf)
-	var hpb := StyleBoxFlat.new(); hpb.bg_color = Color(0.12, 0.04, 0.04, 0.95); hpb.set_corner_radius_all(2)
-	hpb.border_color = Color(0, 0, 0); hpb.set_border_width_all(2)
-	hp_bar.add_theme_stylebox_override("background", hpb)
-	hrow.add_child(hp_bar)
+	# --- bottom-left: Plea gauge (thin, gold) over a long slim health bar + "hp / max" ---
+	var hv := VBoxContainer.new(); hv.add_theme_constant_override("separation", 8)
+	hv.position = Vector2(44, 1080 - 104)
+	root.add_child(hv)
 	var prow := HBoxContainer.new(); prow.add_theme_constant_override("separation", 12)
 	hv.add_child(prow)
-	var pl := Label.new(); pl.text = "PLEA"
-	pl.add_theme_font_override("font", FONT_NUM); pl.add_theme_font_size_override("font_size", 20)
-	pl.add_theme_color_override("font_color", GOLD); pl.custom_minimum_size = Vector2(150, 0)
+	var pl := _lbl("PLEA", FONT_HEAD, 20, GOLD, 5)
+	pl.custom_minimum_size = Vector2(70, 0)
 	prow.add_child(pl)
-	plea_bar = ProgressBar.new()
+	plea_bar = _bar(290, 10, GOLD, GOLD_HI)
 	plea_bar.min_value = 0; plea_bar.max_value = 100; plea_bar.value = 0
-	plea_bar.show_percentage = false
-	plea_bar.custom_minimum_size = Vector2(380, 14)
-	plea_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var pf := StyleBoxFlat.new(); pf.bg_color = GOLD; pf.set_corner_radius_all(2)
-	plea_bar.add_theme_stylebox_override("fill", pf)
 	prow.add_child(plea_bar)
+	var hrow := HBoxContainer.new(); hrow.add_theme_constant_override("separation", 16)
+	hv.add_child(hrow)
+	hp_bar = _bar(440, 24, Color(0.78, 0.13, 0.10), Color(1.0, 0.45, 0.32))
+	hp_bar.min_value = 0; hp_bar.max_value = 80; hp_bar.value = 80
+	hrow.add_child(hp_bar)
+	hp_lbl = _lbl("80 / 80", FONT_BOLD, 32, Color(1.0, 0.95, 0.88), 8)
+	hrow.add_child(hp_lbl)
 
-	curr_lbl = _mklabel(root, Vector2(1920 - 1110, 1080 - 64), "")
-	curr_lbl.custom_minimum_size = Vector2(1074, 0)
+	# --- left edge: boon diamonds (one per slot) with the boon name next to each ---
+	boon_col = VBoxContainer.new()
+	boon_col.position = Vector2(30, 300)
+	boon_col.add_theme_constant_override("separation", 10)
+	root.add_child(boon_col)
+	boon_lbl = Label.new(); boon_lbl.visible = false; root.add_child(boon_lbl)
+
+	# --- bottom-right: currencies ---
+	curr_lbl = _lbl("", FONT_BOLD, 28, BONE, 8)
+	curr_lbl.position = Vector2(1920 - 1144, 1080 - 66)
+	curr_lbl.custom_minimum_size = Vector2(1100, 0)
 	curr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	curr_lbl.add_theme_font_override("font", FONT_NUM)
-	curr_lbl.add_theme_font_size_override("font_size", 28)
-	curr_lbl.add_theme_constant_override("outline_size", 8)
-	boon_lbl = _mklabel(root, Vector2(36, 1080 - 172), "")
-	boon_lbl.custom_minimum_size = Vector2(700, 30)
-	boon_lbl.add_theme_font_size_override("font_size", 22)
-	boon_lbl.add_theme_color_override("font_color", Color(0.98, 0.86, 0.62))
-	boon_lbl.add_theme_constant_override("outline_size", 7)
+	root.add_child(curr_lbl)
 
-	room_lbl = _mklabel(root, Vector2(0, 26), "")
+	# --- room nameplate: shows on entry, then fades (Hades keeps the top of the screen clear) ---
+	room_lbl = _lbl("", FONT_HEAD, 38, GOLD_HI, 9)
+	room_lbl.position = Vector2(0, 34)
 	room_lbl.custom_minimum_size = Vector2(1920, 0)
 	room_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	room_lbl.add_theme_font_override("font", FONT_NUM)
-	room_lbl.add_theme_font_size_override("font_size", 32)
-	room_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
-	room_lbl.add_theme_constant_override("outline_size", 9)
+	root.add_child(room_lbl)
 
-	prompt_lbl = _mklabel(root, Vector2(0, 0), "")
-	prompt_lbl.position = Vector2(660, 760)
-	prompt_lbl.add_theme_font_size_override("font_size", 24)
-	prompt_lbl.add_theme_color_override("font_color", WARM)
+	prompt_lbl = _lbl("", FONT_BOLD, 28, GOLD_HI, 7)
+	prompt_lbl.position = Vector2(0, 700)
+	prompt_lbl.custom_minimum_size = Vector2(1920, 0)
+	prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	root.add_child(prompt_lbl)
 
+	# --- boss bar: top centre, name above ---
 	boss_box = VBoxContainer.new()
-	boss_box.position = Vector2(560, 940)
-	boss_box.custom_minimum_size = Vector2(800, 40)
+	boss_box.position = Vector2(510, 40)
+	boss_box.custom_minimum_size = Vector2(900, 40)
+	boss_box.add_theme_constant_override("separation", 6)
 	boss_box.visible = false
 	root.add_child(boss_box)
-	var bn := Label.new(); bn.text = "THE KILNWARDEN"; bn.add_theme_color_override("font_color", GOLD)
-	bn.add_theme_font_override("font", FONT_NUM); bn.add_theme_font_size_override("font_size", 30)
+	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 34, GOLD_HI, 8)
 	bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_box.add_child(bn)
-	boss_bar = ProgressBar.new(); boss_bar.custom_minimum_size = Vector2(800, 26)
-	boss_bar.show_percentage = false
+	boss_bar = _bar(900, 20, Color(0.80, 0.30, 0.08), Color(1.0, 0.7, 0.3))
 	boss_box.add_child(boss_bar)
 
-	# dialogue box (bottom)
-	dlg_box = PanelContainer.new()
-	dlg_box.position = Vector2(360, 820)
-	dlg_box.custom_minimum_size = Vector2(1200, 150)
+	_build_dialogue(root)
+
+func _build_dialogue(root: Control) -> void:
+	# Hades-style conversation: the scene dims from the bottom, the speaker's full-height
+	# portrait stands on the left, a coloured nameplate sits on a framed text box.
+	dlg_box = Control.new()
+	dlg_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dlg_box.visible = false
 	root.add_child(dlg_box)
-	var dv := VBoxContainer.new(); dlg_box.add_child(dv)
-	dlg_who = Label.new(); dlg_who.add_theme_color_override("font_color", WARM)
-	dlg_who.add_theme_font_override("font", FONT_HEAD)
-	dlg_who.add_theme_font_override("font", FONT_NUM)
-	dlg_who.add_theme_font_size_override("font_size", 30)
-	dlg_who.add_theme_color_override("font_color", GOLD)
-	dv.add_child(dlg_who)
-	dlg_txt = Label.new(); dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dlg_txt.custom_minimum_size = Vector2(1160, 80)
-	dlg_txt.add_theme_font_size_override("font_size", 25)
-	dlg_txt.add_theme_color_override("font_color", Color(0.97, 0.93, 0.86))
-	dv.add_child(dlg_txt)
+	var dim := TextureRect.new()
+	var gt := GradientTexture2D.new()
+	var g := Gradient.new()
+	g.set_color(0, Color(0, 0, 0, 0.0)); g.set_color(1, Color(0.02, 0.01, 0.02, 0.82))
+	gt.gradient = g; gt.fill_from = Vector2(0, 0); gt.fill_to = Vector2(0, 1); gt.width = 4; gt.height = 256
+	dim.texture = gt
+	dim.stretch_mode = TextureRect.STRETCH_SCALE
+	dim.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dim.position = Vector2(0, 420); dim.size = Vector2(1920, 660)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dlg_box.add_child(dim)
+	dlg_portrait = TextureRect.new()
+	dlg_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	dlg_portrait.position = Vector2(40, 90); dlg_portrait.size = Vector2(640, 990)
+	dlg_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dlg_box.add_child(dlg_portrait)
+	var box := PanelContainer.new()
+	# Hades sets the spoken line as dark ink on a light parchment card (readable over any scene)
+	var bs := _slate(0.97, GOLD, 3, 30)
+	bs.bg_color = Color(0.93, 0.89, 0.80, 0.97)
+	_framed(box, bs)
+	box.position = Vector2(600, 812)
+	box.custom_minimum_size = Vector2(1240, 176)
+	dlg_box.add_child(box)
+	dlg_txt = _lbl("", FONT_BOLD, 31, Color(0.13, 0.09, 0.08), 0)
+	dlg_txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dlg_txt.custom_minimum_size = Vector2(1170, 112)
+	dlg_txt.add_theme_constant_override("line_spacing", 4)
+	box.add_child(dlg_txt)
+	dlg_plate = PanelContainer.new()
+	var ps := _slate(0.98, GOLD_HI, 2, 12)
+	ps.bg_color = Color(0.42, 0.08, 0.07, 0.98)
+	ps.content_margin_left = 26; ps.content_margin_right = 26
+	_framed(dlg_plate, ps)
+	dlg_plate.position = Vector2(640, 736)
+	dlg_box.add_child(dlg_plate)
+	var pv := VBoxContainer.new(); pv.add_theme_constant_override("separation", -4)
+	dlg_plate.add_child(pv)
+	dlg_who = _lbl("", FONT_HEAD, 36, Color(1.0, 0.95, 0.85), 6)
+	pv.add_child(dlg_who)
+	dlg_title = _lbl("", FONT_SC, 20, GOLD_HI, 4)
+	pv.add_child(dlg_title)
 
-func _mklabel(parent: Node, pos: Vector2, text: String) -> Label:
-	var l := Label.new(); l.text = text; l.position = pos
-	l.add_theme_color_override("font_color", BONE)
-	parent.add_child(l)
-	return l
+func _portrait(who: String) -> Texture2D:
+	var key: String = SPEAKERS.get(who, {}).get("key", who.to_lower())
+	var p := "res://art/portraits/%s.png" % key
+	if ResourceLoader.exists(p): return load(p)
+	return null
 
 func _on_hp(hp: float, maxhp: float) -> void:
 	if hp_bar: hp_bar.max_value = maxhp; hp_bar.value = hp
@@ -204,24 +315,48 @@ func _on_hp(hp: float, maxhp: float) -> void:
 func _on_plea(v: float, mx: float) -> void:
 	if plea_bar: plea_bar.max_value = mx; plea_bar.value = v
 func _on_curr() -> void:
-	if curr_lbl: curr_lbl.text = "◆ %d Shards    ✦ %d Embers    ● %d Obols" % [Game.run_shards, Game.run_embers, Game.obols]
+	if curr_lbl: curr_lbl.text = "◆ %d Shards     ✦ %d Embers     ● %d Obols" % [Game.run_shards, Game.run_embers, Game.obols]
 func _on_boons() -> void:
-	if not boon_lbl: return
+	if not boon_col: return
+	for c in boon_col.get_children(): c.queue_free()
 	var parts := []
 	for slot in Data.SLOTS:
-		if Game.boons.has(slot):
-			var b = Game.boons[slot]
-			var bd: Dictionary = Data.boon_by_id(String(b.id))
-			parts.append("%s: %s" % [slot.capitalize(), bd.get("name", String(b.id).capitalize())])
+		if not Game.boons.has(slot): continue
+		var b = Game.boons[slot]
+		var bd: Dictionary = Data.boon_by_id(String(b.id))
+		var god: String = String(bd.get("god", ""))
+		var col: Color = Data.GODS[god].tint if Data.GODS.has(god) else GOLD
+		var nm: String = String(bd.get("name", String(b.id).capitalize()))
+		parts.append("%s: %s" % [slot.capitalize(), nm])
+		_boon_row(col, SLOT_GLYPH.get(slot, "?"), nm)
 	for p in Game.passives:
 		parts.append(String(p.id).capitalize())
+		_boon_row(GOLD, "+", String(p.id).capitalize())
 	boon_lbl.text = "   ·   ".join(parts)
+
+func _boon_row(col: Color, glyph: String, nm: String) -> void:
+	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var d := Diamond.new(); d.col = col; d.glyph = glyph; d.font = FONT_HEAD; d.fsize = 22
+	d.custom_minimum_size = Vector2(52, 52)
+	row.add_child(d)
+	var l := _lbl(nm, FONT_BOLD, 20, Color(col.lightened(0.35)), 6)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
+	boon_col.add_child(row)
 
 func flash_plea() -> void:
 	if plea_bar: plea_bar.modulate = Color(1.4,1.2,0.6); create_tween().tween_property(plea_bar,"modulate",Color.WHITE,0.4)
 
 func set_room_label(t: String) -> void:
-	if room_lbl: room_lbl.text = t
+	if not room_lbl: return
+	room_lbl.text = t
+	room_lbl.modulate = Color.WHITE
+	if _room_tw and _room_tw.is_valid(): _room_tw.kill()
+	if not is_inside_tree(): return
+	_room_tw = create_tween()
+	_room_tw.tween_interval(3.0)
+	_room_tw.tween_property(room_lbl, "modulate", Color(1, 1, 1, 0), 0.8)
 func set_prompt(t: String) -> void:
 	if prompt_lbl: prompt_lbl.text = t
 func set_boss_hp(h: float, m: float) -> void:
@@ -229,55 +364,87 @@ func set_boss_hp(h: float, m: float) -> void:
 	boss_box.visible = h > 0.0
 	boss_bar.max_value = m; boss_bar.value = h
 func hub_banner(sh:int, em:int, cl:int, de:int) -> void:
-	if curr_lbl: curr_lbl.text = "◆ %d Shards    ✦ %d Embers    Clears %d    Deaths %d" % [sh, em, cl, de]
+	if curr_lbl: curr_lbl.text = "◆ %d Shards     ✦ %d Embers     Clears %d     Deaths %d" % [sh, em, cl, de]
 
 # ---------------- dialogue ----------------
 func say(who: String, text: String) -> void:
 	if not dlg_box: return
+	_last_line = {"who": who, "text": text}
+	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
 	dlg_box.visible = true
-	dlg_who.text = who
+	dlg_who.text = who.to_upper() if who.length() <= 10 else who
+	dlg_title.text = sp.title
+	dlg_title.visible = sp.title != ""
+	var ps := dlg_plate.get_theme_stylebox("panel") as StyleBoxFlat
+	if ps: ps.bg_color = Color(sp.col.darkened(0.62), 0.98)
 	dlg_txt.text = text
-	var t := get_tree().create_timer(4.0)
-	t.timeout.connect(func(): if dlg_who.text == who and dlg_txt.text == text: dlg_box.visible = false)
+	var tex := _portrait(who)
+	dlg_portrait.texture = tex
+	dlg_portrait.visible = tex != null
+	var dur: float = clamp(2.5 + text.length() * 0.05, 4.0, 9.0)
+	if not is_inside_tree(): return
+	var t := get_tree().create_timer(dur)
+	t.timeout.connect(func(): if dlg_txt.text == text: hide_dialogue())
+
+func hide_dialogue() -> void:
+	if dlg_box: dlg_box.visible = false
+
+func _unhandled_input(e: InputEvent) -> void:
+	# Interact / attack skips the current line (like advancing a Hades conversation)
+	if dlg_box and dlg_box.visible and modal == null:
+		if e.is_action_pressed("interact") or e.is_action_pressed("attack"):
+			hide_dialogue()
+			get_viewport().set_input_as_handled()
 
 # ---------------- modal helper ----------------
-func _open_modal(title: String, name_id: String) -> VBoxContainer:
+func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContainer:
 	_close_modal()
 	_modal_name = name_id
-	modal = PanelContainer.new()
-	# centred on the 1920x1080 canvas (the old CENTER anchor + offset pushed it off-screen)
-	modal.position = Vector2(410, 250)
-	modal.custom_minimum_size = Vector2(1100, 0)
+	_dim = ColorRect.new()
+	(_dim as ColorRect).color = Color(0.01, 0.005, 0.01, 0.55)
+	_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_dim)
+	var pc := PanelContainer.new()
+	_framed(pc, _slate(0.97, GOLD, 2, 34))
+	pc.custom_minimum_size = Vector2(width, 0)
+	modal = pc
 	add_child(modal)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	modal.add_child(v)
-	var h := Label.new(); h.text = title
-	h.add_theme_font_override("font", FONT_HEAD)
-	h.add_theme_font_size_override("font_size", 34)
-	h.add_theme_color_override("font_color", GOLD)
+	var h := _lbl(title, FONT_HEAD, 42, GOLD_HI, 7)
 	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(h)
+	var rule := ColorRect.new(); rule.color = Color(GOLD, 0.6); rule.custom_minimum_size = Vector2(0, 2)
+	v.add_child(rule)
+	# centre on the 1920x1080 canvas once the content has a size
+	pc.resized.connect(func(): pc.position = (Vector2(1920, 1080) - pc.size) * 0.5)
+	pc.position = Vector2((1920 - width) * 0.5, 250)
 	return v
 
 func _close_modal() -> void:
 	if modal and is_instance_valid(modal): modal.queue_free()
+	if _dim and is_instance_valid(_dim): _dim.queue_free()
 	modal = null
+	_dim = null
 	_modal_name = ""
+	if hud_root: hud_root.visible = true
+	if room_lbl: room_lbl.visible = true
 
 func _btn(parent: Node, text: String, cb: Callable) -> Button:
 	var b := Button.new(); b.text = text
-	b.add_theme_font_size_override("font_size", 24)
+	b.add_theme_font_size_override("font_size", 26)
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = Vector2(1060, 64)
+	b.custom_minimum_size = Vector2(1030, 60)
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b
 
 # ---------------- doors ----------------
 func show_doors(choices: Array) -> void:
-	var v := _open_modal("Choose a door", "doors")
+	var v := _open_modal("Choose a Door", "doors")
 	for i in choices.size():
 		var idx := i
 		_btn(v, choices[i].label, func():
@@ -285,19 +452,118 @@ func show_doors(choices: Array) -> void:
 				var r = get_tree().get_first_node_in_group("run")
 				if choices[idx].get("type","") == "continue": r.take_continue()
 				else: r.choose_door(idx))
+	_focus_first(v)
 func hide_doors() -> void:
 	if _modal_name == "doors": _close_modal()
 
 # ---------------- boons ----------------
+## Hades-style boon screen: the god's full portrait on the left, a title banner with
+## their epithet and offer line, then three cards (diamond icon, rarity-coloured name,
+## rarity tag, slot, description). Keyboard/gamepad focus starts on the first card.
 func show_boons(choices: Array, god: String) -> void:
-	var v := _open_modal("%s offers" % god, "boons")
+	_close_modal()
+	if room_lbl: room_lbl.visible = false   # the banner replaces the room title (as in Hades)
+	_modal_name = "boons"
+	var gkey := ""
+	for k in Data.GODS:
+		if String(Data.GODS[k].name) == god: gkey = k
+	var sp: Dictionary = SPEAKERS.get(god, {"title": "", "col": GOLD})
+	var gcol: Color = Data.GODS[gkey].tint if gkey != "" else sp.col
+	var quote := ""
+	if String(_last_line.who) == god: quote = String(_last_line.text)
+	hide_dialogue()
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	modal = root
+	add_child(root)
+	var dim := ColorRect.new(); dim.color = Color(0.01, 0.005, 0.015, 0.62)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT); dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(dim)
+	# soft god-coloured glow behind the portrait
+	var glow := TextureRect.new()
+	var gt := GradientTexture2D.new(); var g := Gradient.new()
+	g.set_color(0, Color(gcol, 0.38)); g.set_color(1, Color(gcol, 0.0))
+	gt.gradient = g; gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(1.0, 0.5); gt.width = 256; gt.height = 256
+	glow.texture = gt; glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.position = Vector2(-120, 120); glow.size = Vector2(900, 900); glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(glow)
+	var tex := _portrait(god)
+	if tex:
+		var p := TextureRect.new(); p.texture = tex
+		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		p.position = Vector2(10, 80); p.size = Vector2(640, 1000); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(p)
+	var col := VBoxContainer.new()
+	col.position = Vector2(640, 110); col.custom_minimum_size = Vector2(1220, 0)
+	col.add_theme_constant_override("separation", 14)
+	root.add_child(col)
+	# banner
+	var ban := PanelContainer.new()
+	var bs := _slate(0.97, GOLD_HI, 2, 16)
+	bs.bg_color = Color(gcol.darkened(0.7), 0.97)
+	bs.content_margin_left = 34; bs.content_margin_right = 34
+	_framed(ban, bs)
+	ban.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.add_child(ban)
+	var bv := VBoxContainer.new(); bv.add_theme_constant_override("separation", -2)
+	ban.add_child(bv)
+	var t := _lbl("BOONS OF %s" % god.to_upper(), FONT_HEAD, 48, Color(1, 0.95, 0.85), 8)
+	bv.add_child(t)
+	var ep := _lbl(String(sp.title), FONT_SC, 24, gcol.lightened(0.35), 5)
+	bv.add_child(ep)
+	if quote != "":
+		var q := _lbl("“%s”" % quote, FONT_BODY, 27, BONE, 5)
+		q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		q.custom_minimum_size = Vector2(1180, 0)
+		col.add_child(q)
+	var ch := _lbl("Choose one:", FONT_SC, 26, GOLD, 5)
+	col.add_child(ch)
+	var first: Button = null
 	for i in choices.size():
 		var idx := i
 		var c = choices[i]
-		var txt := "[%s] %s — %s" % [c.rarity.capitalize(), c.boon.name, _boon_desc(c.boon, c.rarity)]
-		_btn(v, txt, func():
+		var card := _boon_card(c, gcol)
+		card.pressed.connect(func():
 			var r = get_tree().get_first_node_in_group("run")
 			if r: r.choose_boon(idx))
+		col.add_child(card)
+		if first == null: first = card
+	if first and is_inside_tree(): first.call_deferred("grab_focus")
+
+func _boon_card(c, gcol: Color) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(1180, 156)
+	var rar: String = String(c.rarity)
+	var rcol: Color = Data.RARITY.get(rar, {}).get("tint", BONE) if rar != "common" else Color(1, 0.96, 0.88)
+	var h := HBoxContainer.new(); h.add_theme_constant_override("separation", 22)
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.offset_left = 18; h.offset_right = -24; h.offset_top = 10; h.offset_bottom = -10
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	var slot: String = String(c.boon.get("slot", ""))
+	var d := Diamond.new(); d.col = gcol; d.glyph = SLOT_GLYPH.get(slot, "✦"); d.font = FONT_HEAD; d.fsize = 40
+	d.custom_minimum_size = Vector2(124, 124); d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(d)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(v)
+	var top := HBoxContainer.new(); top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top)
+	var nm := _lbl(String(c.boon.name), FONT_HEAD, 36, rcol, 6)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(nm)
+	var tag := _lbl(rar.to_upper(), FONT_SC, 24, rcol, 5)
+	top.add_child(tag)
+	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 22, GOLD, 4)
+	v.add_child(sl)
+	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 27, BONE, 4)
+	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ds.custom_minimum_size = Vector2(980, 0)
+	v.add_child(ds)
+	return b
+
 ## Fill the boon's number into its description (v1 showed the raw "%d").
 func _boon_desc(b: Dictionary, rarity: String) -> String:
 	var d: String = String(b.get("desc", ""))
@@ -310,9 +576,22 @@ func _boon_desc(b: Dictionary, rarity: String) -> String:
 func hide_boons() -> void:
 	if _modal_name == "boons": _close_modal()
 
+func _focus_first(v: Node) -> void:
+	for c in v.get_children():
+		if c is Button:
+			if is_inside_tree(): c.call_deferred("grab_focus")
+			return
+
+func _para(v: Node, text: String, col := BONE, size := 27) -> Label:
+	var d := _lbl(text, FONT_BODY, size, col, 4)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(1030, 0)
+	v.add_child(d)
+	return d
+
 # ---------------- shop ----------------
 func show_shop(items: Array, obols: int) -> void:
-	var v := _open_modal("Charon's Wares (Obols: %d)" % obols, "shop")
+	var v := _open_modal("Charon's Wares", "shop")
+	_para(v, "Obols: %d" % obols, GOLD_HI)
 	for i in items.size():
 		var idx := i
 		_btn(v, "%s — %d obols" % [items[i].label, items[i].cost], func():
@@ -321,46 +600,45 @@ func show_shop(items: Array, obols: int) -> void:
 	_btn(v, "Leave", func():
 		var r = get_tree().get_first_node_in_group("run")
 		if r: r.shop_leave())
+	_focus_first(v)
 func hide_shop() -> void:
 	if _modal_name == "shop": _close_modal()
 
 # ---------------- fate gate ----------------
 func show_fate(run) -> void:
 	var v := _open_modal("The Fate Gate", "fate")
-	var d := Label.new()
-	d.text = "Pay 20% HP. The next 3 rooms are cursed (enemies hit harder).\nIn return: a guaranteed Epic boon."
-	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(1060, 0)
-	d.add_theme_font_size_override("font_size", 24)
-	v.add_child(d)
+	_para(v, "Pay 20% HP. The next 3 rooms are cursed (enemies hit harder).\nIn return: a guaranteed Epic boon.")
 	_btn(v, "Accept the bargain", func(): _close_modal(); run.decide_fate(true))
 	_btn(v, "Refuse", func(): _close_modal(); run.decide_fate(false))
+	_focus_first(v)
 
 # ---------------- surface / ending ----------------
 func show_surface(run) -> void:
-	var v := _open_modal("The surface is near. What will you do?", "surface")
+	var v := _open_modal("The surface is near", "surface")
+	_para(v, "What will you do?", GOLD)
 	_btn(v, "Let Hades die — walk out", func(): _close_modal(); run.surface_choice("let"))
 	_btn(v, "Take his place at the wheel", func(): _close_modal(); run.surface_choice("take"))
 	_btn(v, "Break the bargain", func(): _close_modal(); run.surface_choice("break"))
+	_focus_first(v)
 
 func show_ending(e: Dictionary, stats: Dictionary) -> void:
 	var v := _open_modal("Ending — %s" % e.name, "ending")
-	var d := Label.new(); d.text = e.desc
-	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; d.custom_minimum_size = Vector2(760,0)
-	v.add_child(d)
+	_para(v, e.desc)
 	v.add_child(_stats_label(stats))
 	_btn(v, "Back to the workshop", func(): _close_modal(); _goto_hub())
+	_focus_first(v)
 
 func show_run_over(cause: String, stats: Dictionary, run) -> void:
 	var v := _open_modal("You are unfired.", "runover")
 	v.add_child(_stats_label(stats))
 	_btn(v, "Back to the workshop", func(): _close_modal(); _goto_hub())
+	_focus_first(v)
 
 func _stats_label(s: Dictionary) -> Label:
-	var l := Label.new()
 	var mins := int(s.time) / 60; var secs := int(s.time) % 60
-	l.text = "Rooms cleared: %d   Time: %d:%02d\nShards earned: %d (kept)   Embers: %d\nFavoured god: %s\nNext unlock: %s" % [
-		s.rooms, mins, secs, s.shards, s.embers, String(s.fav).capitalize(), s.next_unlock]
-	l.add_theme_color_override("font_color", BONE)
+	var l := _lbl("Rooms cleared: %d     Time: %d:%02d\nShards earned: %d (kept)     Embers: %d\nFavoured god: %s\nNext unlock: %s" % [
+		s.rooms, mins, secs, s.shards, s.embers, String(s.fav).capitalize(), s.next_unlock], FONT_BODY, 27, BONE, 4)
+	l.add_theme_constant_override("line_spacing", 6)
 	return l
 
 func _goto_hub() -> void:
@@ -368,64 +646,95 @@ func _goto_hub() -> void:
 	if m: m.show_hub()
 
 # ---------------- wheel ----------------
+func _small_btn(parent: Node, text: String, cb: Callable, w := 200) -> Button:
+	var b := _btn(parent, text, cb)
+	b.custom_minimum_size = Vector2(w, 52)
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_font_size_override("font_size", 23)
+	return b
+
 func show_wheel(hub) -> void:
-	var v := _open_modal("Potter's Wheel — Shards: %d" % Save.data.shards, "wheel")
+	var v := _open_modal("The Potter's Wheel", "wheel", 1240.0)
+	_para(v, "Shards: %d" % Save.data.shards, GOLD_HI)
 	for node in Data.WHEEL:
 		var n = node.n
-		var row := HBoxContainer.new()
+		var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 14)
 		var unlocked := Save.wheel_unlocked(n)
-		var lbl := Label.new()
 		var side := Save.wheel_side(n)
-		lbl.text = "#%d  [A: %s | B: %s]  %s" % [n, node.a, node.b, ("✔" if unlocked else "locked")]
-		lbl.custom_minimum_size = Vector2(560,0)
-		lbl.add_theme_color_override("font_color", (BONE if unlocked else Color(0.5,0.45,0.4)))
+		var lbl := _lbl("%d.  A: %s   |   B: %s   %s" % [n, node.a, node.b, ("✔" if unlocked else "· locked")], FONT_BODY, 24, (BONE if unlocked else Color(0.55, 0.5, 0.45)), 4)
+		lbl.custom_minimum_size = Vector2(900, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(lbl)
 		if not unlocked:
-			_btn(row, "Unlock (%d)" % (40+n*20), func():
+			_small_btn(row, "Unlock (%d)" % (40+n*20), func():
 				if hub.wheel_unlock(n): show_wheel(hub))
 		else:
-			_btn(row, ("→B" if side=="a" else "→A"), func():
+			_small_btn(row, ("Use B" if side=="a" else "Use A"), func():
 				hub.wheel_swap(n, ("b" if Save.wheel_side(n)=="a" else "a")); show_wheel(hub))
 		v.add_child(row)
 	_btn(v, "Close", func(): _close_modal())
+	_focus_first(v)
 
 # ---------------- ledger + oaths ----------------
 func show_ledger(hub) -> void:
-	var v := _open_modal("Fate's Ledger & Oaths", "ledger")
+	var v := _open_modal("Fate's Ledger & Oaths", "ledger", 1240.0)
 	var done := 0
 	for b in Data.LEDGER:
 		if Save.data.ledger_done.get(b.id, false): done += 1
-	var ll := Label.new(); ll.text = "Bounties complete: %d/%d" % [done, Data.LEDGER.size()]
-	ll.add_theme_color_override("font_color", BONE); v.add_child(ll)
+	_para(v, "Bounties complete: %d / %d" % [done, Data.LEDGER.size()], GOLD_HI)
 	if Save.data.clears > 0:
 		for o in Data.OATHS:
-			var row := HBoxContainer.new()
+			var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 12)
 			var r := Save.oath_rank(o.id)
-			var lbl := Label.new(); lbl.text = "%s  (rank %d)  — %s" % [o.name, r, o.desc]
-			lbl.custom_minimum_size = Vector2(560,0); lbl.add_theme_color_override("font_color", BONE)
+			var lbl := _lbl("%s  (rank %d) — %s" % [o.name, r, o.desc], FONT_BODY, 24, BONE, 4)
+			lbl.custom_minimum_size = Vector2(900, 0); lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			row.add_child(lbl)
-			_btn(row, "-", func(): hub.oath_set(o.id, Save.oath_rank(o.id)-1); show_ledger(hub))
-			_btn(row, "+", func(): hub.oath_set(o.id, Save.oath_rank(o.id)+1); show_ledger(hub))
+			_small_btn(row, "−", func(): hub.oath_set(o.id, Save.oath_rank(o.id)-1); show_ledger(hub), 70)
+			_small_btn(row, "+", func(): hub.oath_set(o.id, Save.oath_rank(o.id)+1); show_ledger(hub), 70)
 			v.add_child(row)
-		var tw := Label.new(); tw.text = "Total Heat: %d" % Save.total_weight()
-		tw.add_theme_color_override("font_color", WARM); v.add_child(tw)
+		_para(v, "Total Heat: %d" % Save.total_weight(), WARM)
 	else:
-		var hint := Label.new(); hint.text = "Oaths unlock after your first clear."
-		hint.add_theme_color_override("font_color", Color(0.6,0.55,0.5)); v.add_child(hint)
+		_para(v, "Oaths unlock after your first clear.", Color(0.65, 0.6, 0.55))
 	_btn(v, "Close", func(): _close_modal())
+	_focus_first(v)
 
 # ---------------- title ----------------
+## Title: no box. Big gold logotype over the darkened workshop (main builds the backdrop),
+## a one-line tagline, a vertical menu bottom-left like a Hades main menu.
 func show_title(main) -> void:
-	var v := _open_modal("UNFIRED", "title")
-	v.get_child(0).add_theme_font_size_override("font_size", 72)
-	var sub := Label.new()
-	sub.text = "A clay child of a dying god descends the Kiln-Under.\nStrike (J/LMB) · Special (K) · Cast (L/RMB) · Dash (Space)\nPlea (U) · Interact (E) · Pause (Esc)"
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; sub.custom_minimum_size = Vector2(760,0)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(sub)
-	_btn(v, "Enter the workshop", func(): _close_modal(); main.show_hub())
-	_btn(v, "Options", func(): show_options())
-	_btn(v, "Controls", func(): show_controls())
+	_close_modal()
+	_modal_name = "title"
+	if hud_root: hud_root.visible = false
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal = root
+	add_child(root)
+	var shade := TextureRect.new()
+	var gt := GradientTexture2D.new(); var g := Gradient.new()
+	g.set_color(0, Color(0.03, 0.015, 0.02, 0.96)); g.add_point(0.55, Color(0.03, 0.015, 0.02, 0.7)); g.set_color(g.get_point_count() - 1, Color(0.03, 0.015, 0.02, 0.0))
+	gt.gradient = g; gt.fill_from = Vector2(0, 0); gt.fill_to = Vector2(1, 0); gt.width = 256; gt.height = 4
+	shade.texture = gt; shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.position = Vector2.ZERO; shade.size = Vector2(1450, 1080); shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	var logo := _lbl("UNFIRED", FONT_HEAD, 150, GOLD_HI, 18)
+	logo.add_theme_color_override("font_outline_color", Color(0.12, 0.04, 0.02))
+	logo.position = Vector2(110, 150)
+	root.add_child(logo)
+	var tag := _lbl("A clay child of a dying god descends the Kiln-Under.", FONT_SC, 32, BONE, 6)
+	tag.position = Vector2(118, 340)
+	root.add_child(tag)
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12)
+	v.position = Vector2(110, 560)
+	root.add_child(v)
+	for e in [["Enter the Workshop", func(): _close_modal(); main.show_hub()], ["Options", func(): show_options()], ["Controls", func(): show_controls()]]:
+		var b := _btn(v, e[0], e[1])
+		b.custom_minimum_size = Vector2(520, 66)
+		b.add_theme_font_override("font", FONT_HEAD)
+		b.add_theme_font_size_override("font_size", 32)
+	var keys := _lbl("Strike J / LMB  ·  Special K  ·  Cast L / RMB  ·  Dash Space  ·  Plea U  ·  Interact E  ·  Pause Esc", FONT_BODY, 22, Color(0.85, 0.8, 0.72), 4)
+	keys.position = Vector2(112, 1010)
+	root.add_child(keys)
+	_focus_first(v)
 
 # ---------------- pause ----------------
 func toggle_pause() -> void:
@@ -435,11 +744,13 @@ func toggle_pause() -> void:
 	else:
 		paused = true
 		get_tree().paused = true
-		var v := _open_modal("Paused", "pause")
-		_btn(v, "Resume", func(): resume())
-		_btn(v, "Options", func(): show_options())
-		_btn(v, "Controls", func(): show_controls())
-		_btn(v, "Abandon run → Workshop", func(): resume(); _goto_hub())
+		_pause_menu()
+
+func _pause_menu() -> void:
+	var v := _open_modal("Paused", "pause", 700.0)
+	for e in [["Resume", func(): resume()], ["Options", func(): show_options()], ["Controls", func(): show_controls()], ["Abandon run → Workshop", func(): resume(); _goto_hub()]]:
+		var b := _btn(v, e[0], e[1]); b.custom_minimum_size = Vector2(630, 60); b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_focus_first(v)
 
 func resume() -> void:
 	paused = false
@@ -447,64 +758,63 @@ func resume() -> void:
 	if _modal_name == "pause": _close_modal()
 
 # ---------------- options (Video/Audio) ----------------
+func _opt_label(text: String) -> Label:
+	var l := _lbl(text, FONT_BODY, 26, BONE, 4); l.custom_minimum_size = Vector2(300, 0)
+	return l
+
 func show_options() -> void:
-	var v := _open_modal("Options", "options")
+	var v := _open_modal("Options", "options", 900.0)
 	# 3D render scale 0.5–1.0
 	var rs_row := HBoxContainer.new()
-	var rs_lbl := Label.new(); rs_lbl.text = "3D Render Scale"; rs_lbl.custom_minimum_size = Vector2(240,0)
-	rs_lbl.add_theme_color_override("font_color", BONE); rs_row.add_child(rs_lbl)
+	rs_row.add_child(_opt_label("3D Render Scale"))
 	var rs := HSlider.new(); rs.min_value = 0.5; rs.max_value = 1.0; rs.step = 0.05
 	rs.value = get_viewport().scaling_3d_scale
-	rs.custom_minimum_size = Vector2(300, 20)
-	var rs_val := Label.new(); rs_val.text = "%d%%" % int(rs.value*100); rs_val.add_theme_color_override("font_color", WARM)
+	rs.custom_minimum_size = Vector2(380, 28)
+	var rs_val := _lbl("%d%%" % int(rs.value*100), FONT_BOLD, 26, GOLD_HI, 4)
 	rs.value_changed.connect(func(x):
 		get_viewport().scaling_3d_scale = x
 		rs_val.text = "%d%%" % int(x*100))
 	rs_row.add_child(rs); rs_row.add_child(rs_val); v.add_child(rs_row)
-	# screen shake toggle
 	var sk := CheckBox.new(); sk.text = "Screen shake"; sk.button_pressed = not Juice.disabled
 	sk.toggled.connect(func(on): Juice.disabled = not on)
 	v.add_child(sk)
-	# vsync
 	var vs := CheckBox.new(); vs.text = "VSync"
 	vs.button_pressed = DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED
 	vs.toggled.connect(func(on):
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if on else DisplayServer.VSYNC_DISABLED))
 	v.add_child(vs)
-	# fullscreen / window
 	var fs := CheckBox.new(); fs.text = "Fullscreen"
 	fs.button_pressed = DisplayServer.window_get_mode() >= DisplayServer.WINDOW_MODE_FULLSCREEN
 	fs.toggled.connect(func(on):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
 	v.add_child(fs)
-	# volumes
+	for cb in [sk, vs, fs]:
+		cb.add_theme_font_size_override("font_size", 26)
+		cb.add_theme_color_override("font_color", BONE)
 	for bus in [["Master",0],["Music",1],["SFX",2]]:
 		var row := HBoxContainer.new()
-		var bl := Label.new(); bl.text = bus[0]; bl.custom_minimum_size = Vector2(240,0)
-		bl.add_theme_color_override("font_color", BONE); row.add_child(bl)
+		row.add_child(_opt_label(bus[0]))
 		var sl := HSlider.new(); sl.min_value = 0; sl.max_value = 1; sl.step = 0.05
-		sl.custom_minimum_size = Vector2(300,20)
+		sl.custom_minimum_size = Vector2(380, 28)
 		var bi:int = bus[1]
 		sl.value = db_to_linear(AudioServer.get_bus_volume_db(bi)) if AudioServer.bus_count > bi else 0.8
 		sl.value_changed.connect(func(x):
 			if AudioServer.bus_count > bi: AudioServer.set_bus_volume_db(bi, linear_to_db(max(x,0.0001))))
 		row.add_child(sl); v.add_child(row)
-	_btn(v, "Back", func(): _close_modal_to_prev())
+	var b := _btn(v, "Back", func(): _close_modal_to_prev()); b.custom_minimum_size = Vector2(830, 60)
+	_focus_first(v)
 
 func show_controls() -> void:
-	var v := _open_modal("Controls", "controls")
-	var t := Label.new()
-	t.text = "Move: WASD / Left stick\nAttack: J / Left-click / Gamepad X\nSpecial: K / Gamepad Y\nCast (clay shard): L / Right-click / Gamepad B\nDash (2 charges, i-frames): Space / Shift / Gamepad RB\nPlea (super): U / Gamepad LB\nInteract: E / Gamepad A\nPause: Esc / Start\n\nShards lodge in enemies — walk over them to reclaim."
-	t.add_theme_color_override("font_color", BONE)
-	v.add_child(t)
-	_btn(v, "Back", func(): _close_modal_to_prev())
+	var v := _open_modal("Controls", "controls", 1000.0)
+	_para(v, "Move: WASD / Left stick\nAttack: J / Left-click / Gamepad X\nSpecial: K / Gamepad Y\nCast (clay shard): L / Right-click / Gamepad B\nDash (2 charges, i-frames): Space / Shift / Gamepad RB\nPlea (super): U / Gamepad LB\nInteract / skip line: E / Gamepad A\nPause: Esc / Start\n\nShards lodge in enemies — walk over them to reclaim.", BONE, 26)
+	var b := _btn(v, "Back", func(): _close_modal_to_prev()); b.custom_minimum_size = Vector2(930, 60)
+	_focus_first(v)
 
 func _close_modal_to_prev() -> void:
-	# simplistic: close the options/controls overlay; if paused, reopen pause
+	# close the options/controls overlay; reopen whatever it was opened from
 	_close_modal()
 	if paused:
-		var v := _open_modal("Paused", "pause")
-		_btn(v, "Resume", func(): resume())
-		_btn(v, "Options", func(): show_options())
-		_btn(v, "Controls", func(): show_controls())
-		_btn(v, "Abandon run → Workshop", func(): resume(); _goto_hub())
+		_pause_menu()
+	else:
+		var m := get_tree().get_first_node_in_group("main")
+		if m and String(m.get("screen")) == "title": m.show_title()

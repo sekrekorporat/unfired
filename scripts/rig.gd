@@ -40,6 +40,7 @@ func build(k: String) -> void:
 		"elite": _dress_elite()
 		"boss": _dress_boss()
 		"ananke": _dress_ananke()
+		"boreas", "hephaestus", "demeter", "nyx", "charon", "hades": _dress_npc(k)
 		_: _skin(Clay.TERRACOTTA, 0.5)
 	_play(loco_idle, 0.0)
 	ap.seek(randf() * 0.8, true)
@@ -231,10 +232,102 @@ func _dress_ananke() -> void:
 	var gold := Clay.mat(Color(0.92, 0.72, 0.32), 0.9)
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
 	attach("pelvis", _part(Clay._cyl(0.47, 0.5, 0.05, 20), gold), Vector3(0, -0.9, 0))
-	attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe), Vector3(0, -0.02, -0.03))
+	attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
+	_eyes(Color(1.0, 0.85, 0.45), 3.0)
 	attach("Head", _glow_part(Clay._cyl(0.2, 0.2, 0.015, 20), Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
 	attach("spine_03", _part(Clay._box(Vector3(0.44, 0.05, 0.3)), gold), Vector3(0, 0.08, 0))
 	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
+
+
+## v2.1: gods, Charon and Hades for conversation portraits (placeholder clay sculpts, all
+## procedural; distinct colour + silhouette prop per speaker).
+func _robe(robe: Material, trim: Material, flare := 0.46, hood := true) -> void:
+	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
+	attach("pelvis", _part(Clay._cyl(flare+0.01, flare+0.04, 0.05, 20), trim), Vector3(0, -0.9, 0))
+	attach("spine_03", Clay.pot([Vector2(0.0,0.16), Vector2(0.17,0.15), Vector2(0.24,0.0), Vector2(0.2,-0.25), Vector2(0.0,-0.25)], robe), Vector3(0, 0.0, 0))
+	attach("spine_03", _part(Clay._box(Vector3(0.46, 0.05, 0.3)), trim), Vector3(0, 0.1, 0))
+	if hood:   # set back so the face shows in close-ups
+		attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
+
+func _eyes(c: Color, e := 3.0, y := 0.1, z := 0.11, sep := 0.042) -> void:
+	attach("Head", _glow_part(Clay._sph(0.017), c, e, Vector3.ZERO, Vector3(1.3, 0.8, 0.6)), Vector3(-sep, y, z))
+	attach("Head", _glow_part(Clay._sph(0.017), c, e, Vector3.ZERO, Vector3(1.3, 0.8, 0.6)), Vector3(sep, y, z))
+
+func _dress_npc(k: String) -> void:
+	loco_idle = "Idle_Talking"; loco_run = "Walk_Formal"
+	match k:
+		"boreas":
+			_skin(Color(0.70, 0.80, 0.88), 0.8)
+			var robe := Clay.mat(Color(0.30, 0.50, 0.70), 0.8); var trim := Clay.mat(Color(0.92, 0.96, 1.0), 0.9)
+			_robe(robe, trim, 0.5, false)
+			for i in 7:   # crown of ice
+				var a := -1.2 + i * 0.4
+				attach("Head", _glow_part(Clay._cyl(0.0, 0.035, 0.22 - abs(a) * 0.06, 5), Color(0.6, 0.9, 1.0), 2.5), Vector3(sin(a) * 0.12, 0.2, -cos(a) * 0.05), Vector3(-10, 0, -a * 22))
+			attach("Head", _part(Clay._sph(0.11), trim, Vector3.ZERO, Vector3(0.78, 0.7, 0.5)), Vector3(0, 0.04, 0.08))   # frost beard
+			_eyes(Color(0.6, 0.95, 1.0), 4.0)
+			var ring := _glow_part(Clay._cyl(0.36, 0.36, 0.02, 24), Color(0.7, 0.92, 1.0), 1.4)
+			attach("spine_03", ring, Vector3(0, 0.1, -0.12), Vector3(80, 0, 0))
+		"hephaestus":
+			scale = Vector3.ONE * 1.08
+			_skin(Color(0.45, 0.30, 0.22), 0.5)
+			var lea := Clay.mat(Color(0.36, 0.20, 0.12), 0.5); var bron := Clay.mat(Color(0.75, 0.50, 0.25), 0.9)
+			attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.22,0.12), Vector2(0.3,-0.3), Vector2(0.34,-0.55), Vector2(0.0,-0.55)], lea), Vector3.ZERO)
+			attach("spine_02", _part(Clay._box(Vector3(0.36, 0.5, 0.06)), lea), Vector3(0, 0.0, 0.14))
+			attach("spine_03", _part(Clay._box(Vector3(0.62, 0.08, 0.32)), bron), Vector3(0, 0.12, 0))
+			attach("Head", _part(Clay._sph(0.13), Clay.mat(Color(0.14, 0.09, 0.07), 0.4), Vector3.ZERO, Vector3(0.7, 0.62, 0.45)), Vector3(0, 0.04, 0.08))  # beard
+			_eyes(Color(1.0, 0.6, 0.2), 4.0)
+			var ham := Node3D.new()
+			ham.add_child(_part(Clay._cyl(0.025, 0.025, 0.6, 8), lea, Vector3(0, 0, 0.0)))
+			ham.add_child(_part(Clay._box(Vector3(0.26, 0.14, 0.14)), Clay.mat(Color(0.2, 0.18, 0.2), 0.7), Vector3(0, 0.3, 0)))
+			ham.add_child(_glow_part(Clay._box(Vector3(0.27, 0.03, 0.15)), Color(1.0, 0.5, 0.15), 3.0, Vector3(0, 0.3, 0)))
+			attach("hand_r", ham, Vector3(0, 0, 0.02))
+		"demeter":
+			_skin(Color(0.80, 0.68, 0.55), 0.6)
+			var robe := Clay.mat(Color(0.30, 0.48, 0.22), 0.75); var gold := Clay.mat(Color(0.92, 0.76, 0.35), 0.9)
+			_robe(robe, gold, 0.48, true)
+			_eyes(Color(0.15, 0.3, 0.1), 1.0)
+			for i in 9:   # wheat crown
+				var a := -1.3 + i * 0.325
+				attach("Head", _part(Clay._cyl(0.012, 0.02, 0.22, 5), gold), Vector3(sin(a) * 0.13, 0.22, -cos(a) * 0.06), Vector3(-12, 0, -a * 20))
+			var sick := Node3D.new()
+			sick.add_child(_part(Clay._cyl(0.022, 0.022, 0.4, 8), Clay.mat(Color(0.4, 0.28, 0.16), 0.5)))
+			sick.add_child(_glow_part(Clay._cyl(0.25, 0.25, 0.02, 16), Color(0.7, 1.0, 0.5), 1.6, Vector3(0.12, 0.22, 0), Vector3(1, 1, 0.25), Vector3(90, 0, 0)))
+			attach("hand_r", sick, Vector3(0, 0, 0.02))
+		"nyx":
+			scale = Vector3.ONE * 1.02
+			_skin(Color(0.55, 0.50, 0.68), 0.8)
+			var robe := Clay.mat(Color(0.12, 0.08, 0.20), 0.8); var trim := Clay.mat(Color(0.55, 0.40, 0.85), 0.9)
+			_robe(robe, trim, 0.58, true)
+			_eyes(Color(0.85, 0.75, 1.0), 4.0)
+			attach("Head", _glow_part(Clay._cyl(0.24, 0.24, 0.015, 24), Color(0.75, 0.6, 1.0), 2.2), Vector3(0, 0.2, -0.08), Vector3(-75, 0, 0))
+			for i in 9:   # stars sewn into the robe
+				var a := i * 0.7
+				attach("pelvis", _glow_part(Clay._sph(0.018), Color(0.9, 0.85, 1.0), 4.0), Vector3(sin(a) * (0.3 + i * 0.015), -0.2 - i * 0.08, cos(a) * (0.3 + i * 0.015)))
+		"charon":
+			scale = Vector3.ONE * 1.06
+			_skin(Color(0.30, 0.24, 0.36), 0.6)
+			var robe := Clay.mat(Color(0.18, 0.12, 0.26), 0.7); var trim := Clay.mat(Color(0.75, 0.62, 0.30), 0.8)
+			_robe(robe, trim, 0.5, true)
+			attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.05, 0.03, 0.07), 0.3), Vector3.ZERO, Vector3(1.0, 1.1, 0.7)), Vector3(0, 0.0, 0.08))
+			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(-0.045, 0.03, 0.15))
+			attach("Head", _glow_part(Clay._sph(0.022), Color(0.8, 0.5, 1.0), 5.0), Vector3(0.045, 0.03, 0.15))
+			var oar := Node3D.new()
+			oar.add_child(_part(Clay._cyl(0.025, 0.025, 1.8, 8), Clay.mat(Color(0.3, 0.22, 0.15), 0.5)))
+			oar.add_child(_part(Clay._box(Vector3(0.16, 0.42, 0.03)), trim, Vector3(0, 0.95, 0)))
+			attach("hand_r", oar, Vector3(0, 0, 0.02))
+		"hades":
+			scale = Vector3.ONE * 1.1
+			_skin(Color(0.52, 0.46, 0.44), 0.5)
+			var robe := Clay.mat(Color(0.10, 0.06, 0.07), 0.6); var crim := Clay.mat(Color(0.55, 0.10, 0.08), 0.7)
+			_robe(robe, crim, 0.56, false)
+			attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
+			attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))
+			for i in 5:   # dying ember crown
+				var a := -0.8 + i * 0.4
+				attach("Head", _glow_part(Clay._cyl(0.0, 0.03, 0.2, 5), Color(1.0, 0.3, 0.12), 2.5), Vector3(sin(a) * 0.11, 0.2, -cos(a) * 0.03), Vector3(-10, 0, -a * 25))
+			attach("Head", _part(Clay._sph(0.12), Clay.mat(Color(0.12, 0.10, 0.10), 0.4), Vector3.ZERO, Vector3(0.75, 0.72, 0.5)), Vector3(0, 0.035, 0.08))   # beard
+			_eyes(Color(1.0, 0.35, 0.2), 4.0)
+			attach("spine_03", _glow_part(Clay._box(Vector3(0.02, 0.3, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0.05, 0.0, 0.16), Vector3(0, 0, 18))   # crack
 
 # --- animation --------------------------------------------------------------
 func _now() -> float:
