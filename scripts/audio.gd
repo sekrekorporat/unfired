@@ -30,6 +30,13 @@ var vol_music := 0.63    # -4.0 dB
 var vol_sfx := 0.71      # -3.0 dB (round 4, SOUND 3 item 2: less level into the limiter; was 0.81 = -1.8 dB)
 var _duck_fx: AudioEffectAmplify
 var _tw_duck: Tween
+## Round 4 (SOUND 3 item 3): every BaseButton clicks ("ui", -8 dB), and the Master/Music/SFX bus volumes are saved
+## to user://audio.cfg (on window close and every 5 s if changed) and loaded at start. Test runs (--test) neither
+## load nor save it by themselves, so a test can never overwrite a player's settings.
+var cfg_path := "user://audio.cfg"
+var _saved_vols := []
+var _save_t := 0.0
+var _testing := false
 var cur_music := ""
 
 func _ready() -> void:
@@ -45,10 +52,49 @@ func _ready() -> void:
 		_players.append(p)
 	_load_dir("res://audio/sfx")
 	_ensure_duck()
+	_testing = "--test" in OS.get_cmdline_user_args()
+	if not _testing: load_cfg()
 	_apply_vol()
+	_saved_vols = bus_vols()
+	get_tree().node_added.connect(_on_node_added)
 
 func _process(delta: float) -> void:
 	_t += delta
+	_save_t += delta
+	if _save_t >= 5.0:
+		_save_t = 0.0
+		if not _testing and bus_vols() != _saved_vols: save_cfg()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _testing: save_cfg()
+
+func _on_node_added(n: Node) -> void:
+	if n is BaseButton and not n.pressed.is_connected(_ui_click): n.pressed.connect(_ui_click)
+
+func _ui_click() -> void:
+	play("ui", 1.0, -8.0)
+
+## Master/Music/SFX as linear volumes, rounded to 0.01 (what the Options sliders show)
+func bus_vols() -> Array:
+	var v := []
+	for b in ["Master", "Music", "SFX"]:
+		var i := AudioServer.get_bus_index(b)
+		v.append(snappedf(db_to_linear(AudioServer.get_bus_volume_db(i)), 0.01) if i >= 0 else 1.0)
+	return v
+
+func save_cfg() -> void:
+	var c := ConfigFile.new()
+	var v := bus_vols()
+	c.set_value("volume", "master", v[0]); c.set_value("volume", "music", v[1]); c.set_value("volume", "sfx", v[2])
+	if c.save(cfg_path) == OK: _saved_vols = v
+
+func load_cfg() -> bool:
+	var c := ConfigFile.new()
+	if c.load(cfg_path) != OK: return false
+	vol_master = clampf(float(c.get_value("volume", "master", vol_master)), 0.0, 1.0)
+	vol_music = clampf(float(c.get_value("volume", "music", vol_music)), 0.0, 1.0)
+	vol_sfx = clampf(float(c.get_value("volume", "sfx", vol_sfx)), 0.0, 1.0)
+	return true
 
 func _new_music_player() -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()

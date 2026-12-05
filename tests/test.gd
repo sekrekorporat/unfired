@@ -240,6 +240,7 @@ func _audio_tests() -> void:
 			var n := m.get_string(1)
 			if not Audio.sfx.has(n) and not (n in missing): missing.append(n)
 	_ok(missing.is_empty(), "every Audio.play name has a sound (missing %s)" % [missing])
+	_audio_ui_cfg_test()
 	# voice stealing: with all 12 voices busy a 13th play() still starts a sound
 	var keys: Array = Audio.sfx.keys()
 	if keys.size() > 0:
@@ -409,6 +410,12 @@ func _run() -> void:
 	for c in main.world.get_children():
 		if c.get_script() == preload("res://scripts/hub.gd") and c.get("_nodes") != null: bd_hub += c._nodes.size()
 	_ok(main.screen == "title" and main.ui._modal_name == "title" and bd_hub >= 10, "real boot: hub floor behind the title (screen=%s modal=%s, %d workshop nodes)" % [main.screen, main.ui._modal_name, bd_hub])
+	_ok(Audio.cur_music == "hub", "title cue = %s (want hub; SOUND 3 item 3: the title is no longer silent)" % Audio.cur_music)
+	var wired := 0; var total := 0
+	for b in main.ui.find_children("*", "BaseButton", true, false):
+		total += 1
+		if b.pressed.is_connected(Audio._ui_click): wired += 1
+	_ok(total > 0 and wired == total, "title menu buttons wired to the 'ui' click: %d/%d" % [wired, total])
 	await _shot("00_title")
 	# ---- hub, reached from the title with real keys (b) ----
 	if not await _title_by_keys():
@@ -784,6 +791,31 @@ func _number_stack_test(run) -> void:
 	_ok(ok, "damage numbers stack: %d numbers on one enemy within 0.25 s, gaps %s px (>= 30), glyph heights %s px (normal >= 28, heavy >= 36)" % [ys.size(), gaps, sizes])
 	e.maxhp = mx0; e.hp = hp0
 	await _wait(50)
+
+func _audio_ui_cfg_test() -> void:
+	# SOUND 3 item 3 (round 4 A3.3): menu buttons click, the title plays the hub cue, volumes survive a restart
+	var nb := Button.new(); main.ui.add_child(nb)
+	Audio._t += 0.1
+	var t0: float = Audio._t
+	nb.pressed.emit()
+	var clicked: bool = is_equal_approx(float(Audio._last_play.get("ui", -1.0)), t0)
+	nb.queue_free()
+	_ok(clicked, "menu buttons click: a button added at run time plays 'ui' = %s" % clicked)
+	# saved volumes: Music slider to 0.3 -> save -> back to default (as at a fresh start) -> load -> bus 1 = 0.3
+	var path0: String = Audio.cfg_path
+	Audio.cfg_path = "user://audio_test.cfg"
+	var mus0: float = Audio.vol_music
+	var db0 := AudioServer.get_bus_volume_db(1)
+	AudioServer.set_bus_volume_db(1, linear_to_db(0.3))
+	Audio.save_cfg()
+	AudioServer.set_bus_volume_db(1, db0); Audio.vol_music = mus0
+	var loaded: bool = Audio.load_cfg()
+	Audio._apply_vol()
+	var got := db_to_linear(AudioServer.get_bus_volume_db(1))
+	_ok(loaded and absf(got - 0.3) <= 0.01, "volumes saved: Music 0.3 -> save -> fresh start -> bus 1 = %.3f (0.3 +- 0.01)" % got)
+	Audio.vol_music = mus0; Audio._apply_vol()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Audio.cfg_path))
+	Audio.cfg_path = path0
 
 func _swing_sound_test(run) -> void:
 	# SOUND 3 item 1 (round 4 A3.3): a swing at empty air plays "whiff", a swing that connects plays "hit"
