@@ -21,12 +21,14 @@ const BIOMES_R3 := {
 ## rim). Extra keys (all optional, defaults = round 3): amb_e ambient energy, sun_e sun energy, fog_d fog density,
 ## braz_r / braz_e brazier light range / energy, stone pillar + stand colour, plinth set-piece base colour.
 const BIOMES_R4 := {
-	"kiln":  {"name":"Kiln-Under", "floor":Color(0.25,0.31,0.35), "grout":Color(0.03,0.04,0.06), "glow":Color(1.0,0.40,0.12), "wall":Color(0.15,0.17,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.32,0.40,0.55), "sun":Color(1.0,0.88,0.78), "fog":Color(0.05,0.07,0.11), "weather":"embers", "glow_amt":0.55, "stone":Color(0.20,0.23,0.28), "plinth":Color(0.22,0.25,0.30), "braz_r":4.0},
+	"kiln":  {"name":"Kiln-Under", "floor":Color(0.18,0.22,0.25), "grout":Color(0.03,0.04,0.06), "glow":Color(1.0,0.40,0.12), "wall":Color(0.15,0.17,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.32,0.40,0.55), "sun":Color(1.0,0.88,0.78), "fog":Color(0.05,0.07,0.11), "weather":"embers", "glow_amt":0.55, "stone":Color(0.15,0.17,0.21), "plinth":Color(0.16,0.18,0.22), "braz_r":4.0},
 	"ash":   {"name":"Ash Terraces", "floor":Color(0.30,0.32,0.31), "grout":Color(0.06,0.06,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.24,0.25,0.25), "trim":Color(0.50,0.58,0.30), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.40,0.42,0.44), "sun":Color(1.0,0.86,0.70), "fog":Color(0.12,0.11,0.10), "weather":"ash", "glow_amt":0.35, "braz_r":4.0},
 	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30, "braz_r":4.0},
 	"heart": {"name":"Heart of the Kiln", "floor":Color(0.12,0.13,0.16), "grout":Color(0.02,0.02,0.03), "glow":Color(1.0,0.52,0.10), "wall":Color(0.13,0.11,0.12), "trim":Color(0.92,0.62,0.22), "abyss":Color(1.0,0.32,0.04), "amb":Color(0.30,0.27,0.34), "sun":Color(1.0,0.82,0.68), "fog":Color(0.09,0.05,0.04), "weather":"embers", "glow_amt":0.7, "stone":Color(0.16,0.15,0.17), "plinth":Color(0.17,0.16,0.18), "braz_r":4.5},
 	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.24,0.27,0.30), "grout":Color(0.05,0.05,0.07), "glow":Color(1.0,0.72,0.35), "wall":Color(0.17,0.17,0.22), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.36,0.40,0.52), "sun":Color(1.0,0.86,0.72), "fog":Color(0.06,0.06,0.10), "weather":"motes", "glow_amt":0.15, "stone":Color(0.21,0.22,0.26), "plinth":Color(0.22,0.23,0.27), "braz_r":4.0},
 }
+## MAIN 4 pass 2: kiln floor/stone/plinth x0.72. The first renders (iter_04/shots/dev_a) put the 02_combat floor at
+## (92,111,129) = value 0.51 (spec A2 target 0.20-0.35) and the pale lungers at dE 27-29 against it (do-not-break >= 30).
 const USE_R3 := false
 const BIOMES := BIOMES_R3 if USE_R3 else BIOMES_R4
 ## tools/tests can try a palette without editing the consts (tests/palette_probe.gd): biome name -> dictionary
