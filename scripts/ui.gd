@@ -866,7 +866,10 @@ func _boon_card(c, gcol: Color) -> Button:
 	h.add_child(d)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_child(v)
+	# round 4 M2.7: the card is as tall as its text (+ 2 x 8 px), so no empty band (was 50 px under the value row)
+	b.ready.connect(func(): b.custom_minimum_size.y = maxf(146.0, v.get_combined_minimum_size().y + 20.0 + 16.0))
 	var top := HBoxContainer.new(); top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(top)
 	var nm := _lbl(String(c.boon.name), FONT_HEAD, 36, rcol, 6)
