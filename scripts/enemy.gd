@@ -37,6 +37,9 @@ var _hit_heavy := false
 # widest boxes in round 3's run: lunger 74 px, lobber 114 px)
 const SPARK_W := {"lunger": 1.8, "lobber": 2.6, "brute": 2.6, "exploder": 1.6, "elite": 3.0}
 const SPARK_Y := {"lunger": 0.9, "lobber": 1.0, "brute": 1.25, "exploder": 0.7, "elite": 1.4}
+# round 5 (A1.1): damage numbers start from the top of this enemy's health bar (same heights as ui.gd _BAR_H, which
+# draws the bar centred there, 8 px tall); damage_number.gd adds the gap so the glyph clears the bar by >= 8 px
+const NUM_BAR_H := {"lunger": 1.75, "lobber": 2.05, "brute": 2.45, "elite": 2.7, "exploder": 1.35}
 
 func configure(k: String) -> void:
 	kind = k
@@ -201,7 +204,7 @@ func _lob_at(target: Vector3) -> void:
 
 # ---------- telegraph visuals ----------
 func _show_telegraph() -> void:
-	Audio.play("tell", 1.0, -4.0)   # SOUND 3 item 1: audible wind-up
+	Audio.play_at("tell", global_position, 1.0, -4.0)   # SOUND 3 item 1: audible wind-up; round 5 (A2.1): panned to where it is
 	var mesh: Mesh
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(1.0, 0.3, 0.2, 0.5)
@@ -297,7 +300,7 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 	if frozen and (heavy or crit):
 		shatter = true
 	_hit_heavy = heavy
-	Audio.play("ehurt", 1.25 if crit else 1.0)   # SOUND 3 item 1: enemy hurt "tock"
+	Audio.play_at("ehurt", global_position, 1.25 if crit else 1.0)   # SOUND 3 item 1: enemy hurt "tock"
 	_apply_dmg_raw(amount, crit)
 	_hit_heavy = false
 	if is_inside_tree():
@@ -320,7 +323,7 @@ func _apply_dmg_raw(amount: float, crit: bool) -> void:
 	if shown >= 1.0:
 		var dn = preload("res://scripts/damage_number.gd").new()
 		get_parent().add_child(dn)
-		dn.show_num(shown, global_position + Vector3(0,1.6,0), crit, _hit_heavy, _dn_burst)
+		dn.show_num(shown, global_position + Vector3(0, float(NUM_BAR_H.get(kind, 1.9)), 0), crit, _hit_heavy, _dn_burst)
 	if hp <= 0.0 and alive:
 		_die(null)
 
@@ -333,7 +336,7 @@ func _shatter(source: Node) -> void:
 			e._apply_dmg_raw(20.0 * bonus, false)
 			if _has_passive("B6"): e.apply_status("boreas", 2)
 	Juice.shake(0.06, 0.15)
-	Audio.play("shatter")
+	Audio.play_at("shatter", global_position)
 
 func _die(source: Node) -> void:
 	if not alive: return
@@ -345,7 +348,7 @@ func _die(source: Node) -> void:
 			if e == self or not is_instance_valid(e): continue
 			if e.global_position.distance_to(global_position) < 2.2:
 				e._apply_dmg_raw(maxhp * pct * 0.5, false)
-		Audio.play("explode")
+		Audio.play_at("explode", global_position)
 		Juice.shake(0.05, 0.12)
 	# Nyx refund dash on umbra kill
 	if umbra and _has_passive("N6"):

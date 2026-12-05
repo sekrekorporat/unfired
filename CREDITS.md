@@ -39,8 +39,10 @@ under `art/` and `audio/` is listed below with its source and licence (CC0, CC-B
 
 ## Audio
 - **Sound effects** (`audio/sfx/*.ogg`: hit, heavy, dash, hurt, death, cast, clear, plea, special,
-  pickup, explode, shatter, tell, ehurt, whiff, bossphase, ui) = **own work**, synthesised by
+  pickup, explode, shatter, tell, ehurt, whiff, bossphase, ui, step1, step2) = **own work**, synthesised by
   `tools/make_sfx.py` (NumPy → OGG). No samples, no third-party sounds.
+  Round 5: `step1.ogg` / `step2.ogg` (footsteps) new, `heavy.ogg` re-made (70 Hz body + double crack);
+  own work, same script.
 - **Music** (`audio/music/hub.ogg`, `run.ogg`, `boss.ogg`) = generated for this project on
   5 Dec 2026 with **Stable Audio Open Small** (Stability AI),
   https://huggingface.co/stabilityai/stable-audio-open-small — **Stability AI Community License**

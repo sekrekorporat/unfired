@@ -57,10 +57,12 @@ def hit():
     return x + transient(len(t), HIT_TR)
 
 def heavy():
-    d=0.22; t=np.linspace(0,d,int(d*SR),False)
-    body=np.sin(2*np.pi*np.linspace(160,60,len(t))*t)
-    x=(0.8*body+0.3*noise(d)*np.exp(-t*25))*env(len(t),0.001,0.2)
-    return x + transient(len(t), HEAVY_TR)
+    # Round 5 (SOUND 4 item 3, spec A2.3): heavy must not sound like hit (spectral corr was 0.91). A 70 Hz clay body with a
+    # 0.30 s tail, a dull 300-900 Hz knock, and TWO transients: the second 40 ms after the first, 2 dB lower (a double
+    # "crack-thud"), in a lower band (1-2.5 kHz) than hit's 2-4 kHz click. Own RNG (_r5); the old body still draws its
+    # noise(0.22) from the shared sequence so every later voice stays byte-identical.
+    noise(0.22)
+    return _heavy5()
 
 def dash():
     d=0.18; t=np.linspace(0,d,int(d*SR),False)
@@ -194,6 +196,34 @@ def ui():
     d=0.05; n=int(d*SR); t=np.arange(n)/SR
     return (np.sin(2*np.pi*1800*t)+0.3*_bp(_n4(n),1500,4000))*np.exp(-t/0.012)*env(n,0.0005,0.01)
 
+# ---- Round 5 (SOUND 4 items 2+3, spec A2.2/A2.3): heavy v2 + footsteps. Own RNG: older files stay byte-identical.
+_r5 = np.random.default_rng(20261208)
+def _n5(n): return _r5.uniform(-1,1,n)
+def _heavy5():
+    d=0.36; n=int(d*SR); t=np.arange(n)/SR
+    ph=2*np.pi*np.cumsum(np.linspace(78,62,n))/SR
+    body=np.sin(ph)*np.minimum(1.0,t/0.004)*np.exp(-t/0.16)            # 70 Hz body, 0.30 s tail (-16 dB at 0.30 s)
+    sub=0.35*np.sin(0.5*ph)*np.exp(-t/0.14)
+    knock=_bp(_n5(n),300,900); knock/=np.max(np.abs(knock))+1e-9
+    knock*=np.exp(-t/0.035)
+    def tr(t0, g):
+        m=int(0.05*SR); s0=int(t0*SR); y=np.zeros(n)
+        z=_bp(_n5(m),1000,2500); z/=np.max(np.abs(z))+1e-9
+        y[s0:s0+m]=z*np.exp(-np.arange(m)/SR/0.016)*g
+        return y
+    x=1.0*body+sub+0.45*knock+tr(0.0,0.40)+tr(0.040,0.40*10**(-2/20))
+    return x*env(n,0.001,0.06)
+
+def _step(seed_shift):
+    # 0.07 s dry clay scuff: band noise 300 Hz-3 kHz, 8 ms attack, 50 ms decay; step2 is a little darker
+    d=0.07; n=int(d*SR); t=np.arange(n)/SR
+    x=_bp(_n5(n),300,3000 if seed_shift==0 else 2400); x/=np.max(np.abs(x))+1e-9
+    grit=_bp(_n5(n),1200,4000); grit/=np.max(np.abs(grit))+1e-9
+    e=np.minimum(1.0,t/0.008)*np.exp(-np.maximum(0.0,t-0.008)/0.018)
+    return (0.85*x+0.35*grit)*e*env(n,0.0005,0.012)
+def step1(): return _step(0)
+def step2(): return _step(1)
+
 def norm(x, peak_db=PEAK_DB):
     return x/(np.max(np.abs(x))+1e-9)*(10**(peak_db/20))
 
@@ -230,7 +260,8 @@ ONLY = set(next((a.split("=",1)[1] for a in sys.argv[1:] if a.startswith("--only
 for name, fn in [("hit",hit),("heavy",heavy),("dash",dash),("hurt",hurt),
                  ("death",death),("cast",cast),("clear",clear),("plea",plea),
                  ("special",special),("pickup",pickup),("explode",explode),("shatter",shatter),
-                 ("tell",tell),("ehurt",ehurt),("whiff",whiff),("bossphase",bossphase),("ui",ui)]:
+                 ("tell",tell),("ehurt",ehurt),("whiff",whiff),("bossphase",bossphase),("ui",ui),
+                 ("step1",step1),("step2",step2)]:
     x = fn()
     if ONLY and name not in ONLY: continue
     pk, rms = to_ogg(f"{OUT}/sfx/{name}.ogg", x)

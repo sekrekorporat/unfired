@@ -38,6 +38,20 @@ var _saved_vols := []
 var _save_t := 0.0
 var _testing := false
 var cur_music := ""
+## Round 5 (spec A2.1, SOUND 4 item 1): positional enemy / boss sounds. 8 AudioStreamPlayer3D voices on the SFX bus
+## (no distance attenuation, panning_strength 0.7, polyphony 1) and play_at(name, world_pos). The listener is an
+## AudioListener3D that follows the game camera's orientation and sits where the camera looks at the floor, so a
+## source left of the screen centre pans left (with the far ortho camera as listener 8 m read as only ~10 deg).
+## Priority: a 3D voice playing "tell" or "bossphase" is never stolen: the oldest other voice is; if all 8 are
+## priority voices, a new priority sound falls back to a plain 2D voice and any other new sound is dropped.
+## (The 2D pool keeps plain steal-oldest: no enemy or boss calls it for tells any more.)
+const VOICES3D := 8
+const PRIORITY := ["tell", "bossphase"]
+const PAN_STRENGTH := 0.7
+var _players3d: Array[AudioStreamPlayer3D] = []
+var _voice_name := {}    # AudioStreamPlayer / AudioStreamPlayer3D -> name of the sound it plays
+var _listener: AudioListener3D
+var dropped := 0         # positional sounds dropped because every 3D voice held a priority sound
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -50,6 +64,17 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		_players.append(p)
+	for i in VOICES3D:
+		var q := AudioStreamPlayer3D.new()
+		q.bus = "SFX"
+		q.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		q.panning_strength = PAN_STRENGTH
+		q.max_polyphony = 1
+		q.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		add_child(q)
+		_players3d.append(q)
+	_listener = AudioListener3D.new()
+	add_child(_listener)
 	_load_dir("res://audio/sfx")
 	_ensure_duck()
 	_testing = "--test" in OS.get_cmdline_user_args()
@@ -60,6 +85,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	_follow_camera()
 	_save_t += delta
 	if _save_t >= 5.0:
 		_save_t = 0.0
@@ -160,8 +186,71 @@ func play(name: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	p.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
 	p.volume_db = vol_db
 	_started[p] = _t
+	_voice_name[p] = name
 	p.play()
 	if name in DUCK_ON: _duck()
+
+## the listener takes the camera's orientation and stands where the camera's centre ray meets the floor (y = 0)
+func _follow_camera() -> void:
+	if _listener == null or not _listener.is_inside_tree(): return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null: return
+	var xf := cam.global_transform
+	var fwd := -xf.basis.z
+	var at := xf.origin
+	if absf(fwd.y) > 0.01:
+		var k := -xf.origin.y / fwd.y
+		if k > 0.0: at = xf.origin + fwd * k
+	_listener.global_transform = Transform3D(xf.basis, at)
+	if not _listener.is_current(): _listener.make_current()
+
+## where a world point sits for the listener: x < 0 = left (debug / side checks)
+func listener_local(pos: Vector3) -> Vector3:
+	_follow_camera()
+	if _listener == null: return Vector3.ZERO
+	return _listener.global_transform.affine_inverse() * pos
+
+## a sound at a world position (enemies, the boss): panned by where it is on screen
+func play_at(name: String, pos: Vector3, pitch: float = 1.0, vol_db: float = 0.0) -> void:
+	if not sfx.has(name): return
+	if _last_play.has(name) and _t - float(_last_play[name]) < RETRIGGER_S: return
+	var prio := name in PRIORITY
+	var p: AudioStreamPlayer3D = null
+	for q in _players3d:
+		if not q.playing:
+			p = q; break
+	if p == null:
+		for q in _players3d:   # oldest voice that does not hold a tell / phase bell
+			if String(_voice_name.get(q, "")) in PRIORITY: continue
+			if p == null or float(_started.get(q, 0.0)) < float(_started.get(p, 0.0)): p = q
+		if p == null:
+			if prio: play(name, pitch, vol_db)   # every 3D voice is a tell: still heard, unpanned
+			else: dropped += 1
+			return
+		p.stop()
+	_last_play[name] = _t
+	_follow_camera()
+	p.global_position = pos
+	p.stream = sfx[name]
+	p.pitch_scale = pitch * _rng.randf_range(0.96, 1.04)
+	p.volume_db = vol_db
+	_started[p] = _t
+	_voice_name[p] = name
+	p.play()
+	if name in DUCK_ON: _duck()
+
+func busy_voices_3d() -> int:
+	var n := 0
+	for q in _players3d:
+		if q.playing: n += 1
+	return n
+
+## names of the sounds playing now on 3D voices (side checks)
+func playing_3d() -> Array:
+	var out := []
+	for q in _players3d:
+		if q.playing: out.append(String(_voice_name.get(q, "")))
+	return out
 
 func busy_voices() -> int:
 	var n := 0
