@@ -1,29 +1,53 @@
 # UNFIRED — Credits & Asset Provenance
 
-**UNFIRED** is an original game. All code, design, art and audio in this repository
-were written/generated for this project. No third-party game's names, characters,
-plot, text, art or music are used.
+**UNFIRED** is an original game. All code, design, writing and level art were made for this
+project. No third-party game's names, characters, plot, text, art or music are used. Every file
+under `art/` and `audio/` is listed below with its source and licence (CC0, CC-BY, OFL or own work).
 
-## Art (v2 art pass)
-- **Character body + animations: Quaternius "Universal Animation Library"** (mannequin rig and
-  its idle/run/attack/roll/hit/death/spell clips), **CC0 1.0** (public domain) —
-  https://quaternius.com · https://quaternius.itch.io/universal-animation-library
-  File: `art/chars/mannequin.glb`. Every character (the clay child, lunger, lobber, cone brute,
-  elite, Ananke, the Kilnwarden) is this one body, re-proportioned and dressed in our own
-  procedural clay armour, pots, weapons, crowns and glazes (`scripts/rig.gd`).
-- The swell exploder (`scripts/pot.gd`), all rooms, the hub, props, floors, abyss, weather and
-  telegraph VFX (`scripts/env.gd`, `scripts/fx.gd`, `scripts/clay.gd`) are built procedurally in
-  code with our own shaders. No external model packs or textures.
+## Art (what is in the build now)
+- **Rig + animations: Quaternius "Universal Animation Library"**, **CC0 1.0** (public domain) —
+  https://quaternius.itch.io/universal-animation-library · https://quaternius.com
+  File: `art/chars/mannequin.glb`. All characters use this skeleton and its clips.
+- **Bodies, hair and outfits: Quaternius "Universal Base Characters"** (Superhero Male/Female full
+  bodies, hair, beards, eyebrows, eye/skin textures) and **"Modular Character Outfits – Fantasy"**
+  (Peasant and Ranger pieces), **CC0 1.0** — https://quaternius.itch.io/universal-base-characters ·
+  https://quaternius.itch.io/modular-character-outfits-fantasy
+  Files: `art/chars/q/base/`, `art/chars/q/hair/`, `art/chars/q/outfits/` (licence text:
+  `art/chars/q/LICENSE.txt`). Skinned onto the mannequin rig by `scripts/rig.gd` for the player and
+  the speaking gods; textures resized to 1024 px, materials re-tinted, toon-shaded and ink-outlined
+  in code.
+- **Enemies, the Kilnwarden and the swell pot** are procedural clay constructs built in code on the
+  same rig (`scripts/rig.gd`, `scripts/pot.gd`, `scripts/clay.gd`). Own work.
+- **Rooms, hub, props, floors, abyss, weather and telegraph VFX** are built procedurally in code with
+  our own shaders (`scripts/env.gd`, `scripts/fx.gd`, `scripts/clay.gd`). Own work, no textures.
+- **Portraits** `art/portraits/*.png` (ananke, boreas, charon, demeter, hades, hephaestus,
+  kilnwarden, nyx) are rendered in-engine from the game's own rigs and the CC0 models above by
+  `tools/portraits.tscn`. Own work (placeholder until the final art pass).
+- **Icon** `icon.svg`: own work.
 - Look: toon-shaded `StandardMaterial3D` with triplanar mottling, rim light and an inverted-hull
   ink outline. Style reference: the *ideas* in Hades' art direction (see `docs/research_art.md`);
   no Supergiant assets, names or text are used.
-- **Fonts:** Marcellus (Brian J. Bonislawsky) and Cinzel (Natanael Gama), both **SIL Open Font
-  License 1.1** — `art/fonts/` (licence texts included).
+
+## Fonts (all SIL Open Font License 1.1, licence texts in `art/fonts/`)
+- **Fira Sans** Medium, SemiBold, Bold — Carrois Apostrophe / Mozilla (`art/fonts/OFL-FiraSans.txt`).
+  Loaded by `scripts/ui.gd` (body, dialogue, HUD) and `scripts/damage_number.gd`.
+- **Alegreya SC** Bold (loaded by `scripts/ui.gd` for titles) and Medium — Huerta Tipográfica /
+  Juan Pablo del Peral (`art/fonts/OFL-AlegreyaSC.txt`).
+- **Alegreya Sans** Bold, Medium — Huerta Tipográfica / Juan Pablo del Peral
+  (`art/fonts/OFL-AlegreyaSans.txt`). In the repo, not loaded by any script at present.
+- All from https://github.com/google/fonts.
 
 ## Audio
-- All sound effects and the ambient music loops are **procedurally synthesised**
-  by our own script `tools/make_sfx.py` (NumPy → OGG). No external samples, no
-  AI-generated/paid music. (A richer music/VO pass is planned for v2.)
+- **Sound effects** (`audio/sfx/*.ogg`: hit, heavy, dash, hurt, death, cast, clear, plea, special,
+  pickup, explode, shatter) = **own work**, synthesised by `tools/make_sfx.py` (NumPy → OGG).
+- **Music** (`audio/music/hub.ogg`, `run.ogg`, `boss.ogg`) = generated for this project on
+  5 Dec 2026 with **Stable Audio Open Small** (Stability AI),
+  https://huggingface.co/stabilityai/stable-audio-open-small — **Stability AI Community License**
+  (free for commercial use under US$1M annual revenue). **Powered by Stability AI.**
+  Provisional: awaiting review. Licence + notice: `audio/music/LICENSE-stable-audio-open.txt`;
+  prompts, seeds and how the loops were made: `audio/music/MUSIC_README.md`.
+- If the game is ever sold, the licence asks for a free registration at
+  stability.ai/community-license first.
 
 ## Engine
 - Godot Engine 4.7.2 (MIT). https://godotengine.org
@@ -31,20 +55,3 @@ plot, text, art or music are used.
 ## Lore / world
 - Greek gods are public domain; all personalities, names of invented entities
   (Ananke the Potter, the Kilnwarden), dialogue and designs are our own.
-
-## Fonts (v2.1)
-- Alegreya SC (Bold, Medium) and Alegreya Sans (Bold, Medium) by Huerta Tipográfica / Juan Pablo del Peral — SIL Open Font License 1.1 (art/fonts/OFL-AlegreyaSC.txt, OFL-AlegreyaSans.txt). From github.com/google/fonts.
-
-## Fonts (v2.2)
-- Fira Sans (Medium, SemiBold, Bold) by Carrois Apostrophe / Mozilla — SIL Open Font License 1.1 (art/fonts/OFL-FiraSans.txt). Used for all body/dialogue/HUD text for readability; Alegreya SC stays for titles.
-
-## Character models (v2.2)
-- **Quaternius "Universal Base Characters"** (Superhero_Male/Female_FullBody, hair, beards, brows) and
-  **"Modular Character Outfits – Fantasy"** (Peasant and Ranger pieces), **CC0 1.0** (public domain) —
-  https://quaternius.itch.io. Files: `art/chars/q/`. They share the Universal Animation Library
-  skeleton, so `scripts/rig.gd` skins them onto the mannequin rig: the player (in clay) and the
-  speaking gods use them; enemies and the Kilnwarden stay procedural clay constructs.
-  Textures were resized to 1024 px; materials are re-tinted, toon-shaded and ink-outlined in code.
-
-## Portraits (v2.1, v2.2)
-- art/portraits/*.png are rendered in-engine from the game's own rigs (tools/portraits.tscn), using the CC0 models above from v2.2. Placeholder, no third-party game art.

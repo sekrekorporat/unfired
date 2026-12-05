@@ -47,4 +47,10 @@ Clay shards lodge in enemies — walk over them to reclaim.
 Open this folder in Godot 4.7.2. Headless test:
 `godot --headless --path . res://tests/test.tscn -- --test`
 
-See `CREDITS.md` for asset provenance (all original/procedural).
+## Credits
+- Characters: Quaternius (CC0): Universal Animation Library, Universal Base Characters, Modular Character Outfits – Fantasy.
+- Fonts: Fira Sans and Alegreya SC (SIL Open Font License 1.1).
+- Music: generated with Stable Audio Open Small, **powered by Stability AI** (Stability AI Community License); provisional.
+- Sound effects, rooms, props, enemies and code: our own work.
+
+Full list with every file, source and licence: `CREDITS.md`.
