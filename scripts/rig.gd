@@ -397,7 +397,8 @@ func _dress_ananke() -> void:
 func _leg_cloth(robe: Material) -> void:
 	var s2r := _skel_to_rig()
 	for sd in ["l", "r"]:
-		for sg in [["thigh_" + sd, "calf_" + sd, 0.095, 0.078], ["calf_" + sd, "foot_" + sd, 0.078, 0.06]]:
+		# round 4 pass 2: thicker (the 0.095 / 0.078 tubes left the outer knee skin showing through the skirts as a slit)
+		for sg in [["thigh_" + sd, "calf_" + sd, 0.125, 0.105], ["calf_" + sd, "foot_" + sd, 0.105, 0.08]]:
 			var a := skel.find_bone(sg[0]); var b := skel.find_bone(sg[1])
 			if a < 0 or b < 0: continue
 			var pa: Vector3 = (s2r * skel.get_bone_global_rest(a)).origin
@@ -407,7 +408,7 @@ func _leg_cloth(robe: Material) -> void:
 			var tube := _part(Clay._cyl(sg[2], sg[3], seg.length() * 1.02, 16), robe)
 			tube.basis = Basis(Quaternion(Vector3.UP, (-seg).normalized()))
 			attach(sg[0], tube, seg * 0.5)
-		attach("calf_" + sd, _part(Clay._sph(0.08), robe), Vector3.ZERO)   # round knee (no seam when the leg bends)
+		attach("calf_" + sd, _part(Clay._sph(0.11), robe), Vector3.ZERO)   # round knee (no seam when the leg bends)
 
 ## Round 4 (spec 4 M1.1): Hades seated: one draped lap piece over both thighs (rounded, two folds) instead of the two
 ## flat slabs. It rides on the left thigh (both thighs move together in Sitting_Idle) and spans to the right one.
