@@ -92,7 +92,14 @@ func _boxes(shot: String) -> void:
 	var sx: float = 1920.0 / max(1.0, vs.x)
 	var sy: float = 1080.0 / max(1.0, vs.y)
 	for f in figs:
-		var r := _screen_rect(cam, f[1])
+		# round 3: BOX = a TIGHT box from the skeleton's joints (spec P3 "a tight box per figure"); the mesh AABBs
+		# include the weapon and the bind-pose bounds, so on these thin figures figcontrast's core sample was mostly
+		# floor. The old box is still printed as BOXAABB for comparison (figcheck reads only "BOX ").
+		var ra := _screen_rect(cam, f[1])
+		if ra.size.x > 0.0:
+			print("BOXAABB %s %s %d,%d,%d,%d" % [shot, f[0], int(ra.position.x * sx), int(ra.position.y * sy), int(ra.size.x * sx), int(ra.size.y * sy)])
+		var r := _joint_rect(cam, f[1])
+		if r.size.x <= 0.0: r = ra
 		if r.size.x <= 0.0: continue
 		var x0: float = clamp(r.position.x * sx, 0.0, 1920.0)
 		var y0: float = clamp(r.position.y * sy, 0.0, 1080.0)
@@ -100,6 +107,28 @@ func _boxes(shot: String) -> void:
 		var y1: float = clamp(r.end.y * sy, 0.0, 1080.0)
 		if x1 - x0 < 2.0 or y1 - y0 < 2.0: continue
 		print("BOX %s %s %d,%d,%d,%d" % [shot, f[0], int(x0), int(y0), int(x1 - x0), int(y1 - y0)])
+
+## Screen box from the skeleton joints (body only: no fingers, no props), the head top added, 6 px margin.
+func _joint_rect(cam: Camera3D, root: Node3D) -> Rect2:
+	var sks := root.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty(): return Rect2()
+	var sk := sks[0] as Skeleton3D
+	var lo := Vector2(INF, INF); var hi := Vector2(-INF, -INF)
+	var n := 0
+	for b in ["Head", "neck_01", "spine_01", "spine_02", "spine_03", "pelvis", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r",
+			"lowerarm_l", "lowerarm_r", "hand_l", "hand_r", "thigh_l", "thigh_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]:
+		var i := sk.find_bone(b)
+		if i < 0: continue
+		var g: Transform3D = sk.global_transform * sk.get_bone_global_pose(i)
+		var pts := [g.origin]
+		if b == "Head": pts.append(g.origin + g.basis.y.normalized() * 0.24 * sk.global_transform.basis.get_scale().y)
+		for p in pts:
+			if cam.is_position_behind(p): continue
+			var q := cam.unproject_position(p)
+			lo = Vector2(min(lo.x, q.x), min(lo.y, q.y)); hi = Vector2(max(hi.x, q.x), max(hi.y, q.y)); n += 1
+	if n < 4: return Rect2()
+	lo -= Vector2(6, 6); hi += Vector2(6, 6)
+	return Rect2(lo, hi - lo)
 
 func _screen_rect(cam: Camera3D, root: Node3D) -> Rect2:
 	var pts := []

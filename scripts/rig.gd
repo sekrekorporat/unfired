@@ -233,9 +233,13 @@ func _dress_player() -> void:
 
 func _dress_lunger() -> void:
 	scale = Vector3(0.66, 0.78, 0.66)
-	# round 3 (MUST 3): pale ash-grey slip body so it reads against the red-brown floor; dark red = accents only
-	_skin(Color(0.62, 0.60, 0.64), 0.8)
+	# round 3 (MUST 3): pale ash slip body so it reads against the red-brown floor; dark red = accents only.
+	# The combat key light is strongly red (measured on 02_combat: R x1.03, G x0.30, B x0.26), so a neutral grey
+	# albedo rendered pink (160,87,87) on a (136,65,66) floor, dE 9. The albedo is pre-compensated toward cyan so
+	# it RENDERS as neutral ash (~142,141,140, dE ~40 by the same transfer).
+	_skin(Color(0.55, 0.95, 1.0), 0.8)
 	var m := Clay.mat(Color(0.50, 0.15, 0.13), 0.5)
+	var shaft := Clay.mat(Color(0.14, 0.12, 0.13), 0.4)   # the spear crosses the torso: charcoal, not floor red
 	var bonec := Clay.mat(Color(0.86, 0.78, 0.64), 0.5)
 	# crested spike helm
 	attach("Head", _part(Clay._cyl(0.0, 0.16, 0.42, 8), m), Vector3(0, 0.2, -0.02), Vector3(-20, 0, 0))
@@ -245,7 +249,7 @@ func _dress_lunger() -> void:
 	attach("Head", _glow_part(Clay._box(Vector3(0.16, 0.025, 0.02)), Color(1.0, 0.35, 0.1), 3.0), Vector3(0, 0.07, 0.12))
 	# spear
 	var spear := Node3D.new()
-	spear.add_child(_part(Clay._cyl(0.02, 0.02, 1.5, 6), m, Vector3(0, 0, 0.25), Vector3.ONE, Vector3(90, 0, 0)))
+	spear.add_child(_part(Clay._cyl(0.02, 0.02, 1.5, 6), shaft, Vector3(0, 0, 0.25), Vector3.ONE, Vector3(90, 0, 0)))
 	spear.add_child(_part(Clay._cyl(0.0, 0.07, 0.32, 4), bonec, Vector3(0, 0, 1.12), Vector3.ONE, Vector3(90, 0, 0)))
 	attach("hand_r", spear, Vector3(0, 0, 0))
 	loco_idle = "Crouch_Idle"; loco_run = "Sprint"; run_speed = 1.1
@@ -270,7 +274,7 @@ func _dress_lobber() -> void:
 func _dress_brute() -> void:
 	scale = Vector3(1.2, 1.0, 1.15)
 	# round 3 (MUST 3): light basalt blue-grey (was dark red-brown, dE 8 against the floor)
-	_skin(Color(0.52, 0.56, 0.66), 0.45, 0.016)
+	_skin(Color(0.45, 0.80, 1.0), 0.45, 0.016)   # round 3: renders blue-grey basalt under the red key light (see lunger)
 	var m := Clay.mat(Color(0.30, 0.33, 0.42), 0.45, true, 0.02)
 	var stone := Clay.mat(Color(0.66, 0.63, 0.60), 0.4, true, 0.02)
 	# pauldrons
@@ -291,7 +295,7 @@ func _dress_brute() -> void:
 
 func _dress_elite() -> void:
 	scale = Vector3(1.25, 1.08, 1.2)
-	_skin(Color(0.50, 0.38, 0.66), 0.7, 0.016)   # round 3: violet kept, lifted to mid value
+	_skin(Color(0.70, 0.55, 1.0), 0.7, 0.016)   # round 3: violet kept; pre-compensated for the red key light (see lunger)
 	var shell := Clay.mat(Color(0.32, 0.22, 0.46), 0.8, true, 0.02)
 	var gold := Clay.mat(Color(0.9, 0.68, 0.28), 0.9, true, 0.012)
 	attach("clavicle_l", _part(Clay._sph(0.22), shell, Vector3.ZERO, Vector3(1.2, 0.75, 1.2)), Vector3(0.1, 0.1, 0))
