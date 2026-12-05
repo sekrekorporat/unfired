@@ -36,6 +36,23 @@ const SPEAKERS := {
 }
 const SLOT_GLYPH := {"attack":"A", "special":"S", "cast":"C", "dash":"D", "plea":"P"}
 const SLOT_NAME := {"attack":"Attack", "special":"Special", "cast":"Cast", "dash":"Dash", "plea":"Plea"}
+## Round 3 P2c: the number each boon changes, shown as its own row under the sentence (label left, value right,
+## in the rarity colour), like the stat line on a Hades boon card. The value uses the same val x rarity as the
+## sentence; a format without % is shown as written (boons whose effect has no number).
+const BOON_STAT := {
+	"B1": ["Damage to Rimed foes", "+%d %%"], "B2": ["Rime per Special", "+%d"], "B3": ["Rime per shard", "+%d"],
+	"B4": ["Rime from the frost trail", "+%d"], "B5": ["Blizzard damage", "%d"], "B6": ["Shatter burst damage", "+%d %%"],
+	"B7": ["Damage Rimed foes deal you", "-%d %%"], "B8": ["Rime stack limit", "%d"],
+	"H1": ["Scorch damage", "%d / s"], "H2": ["Fire ring damage", "%d"], "H3": ["Shard detonation damage", "%d"],
+	"H4": ["Dash-strike fire damage", "+%d"], "H5": ["Kiln column damage", "%d"], "H6": ["Scorch explosion damage", "+%d %%"],
+	"H7": ["Heat-shield absorbs", "%d"], "H8": ["Damage to full-Scorch foes", "+%d %%"],
+	"D1": ["Root time", "%.1f s"], "D2": ["Bloom motes", "%d"], "D3": ["Thorn patch damage", "%d"],
+	"D4": ["Healing per mote", "+%d HP"], "D5": ["Root time", "%d s"], "D6": ["Mote healing", "+%d %%"],
+	"D7": ["Damage to rooted foes", "+%d %%"], "D8": ["Bloom", "lasts longer, spreads"],
+	"N1": ["Backstab damage", "×1.5 crit"], "N2": ["Cloak time", "0.8 s"], "N3": ["Blind time", "%d s"],
+	"N4": ["Decoy taunt time", "%d s"], "N5": ["Guaranteed crits", "%d s"], "N6": ["Umbra crit damage", "+%d %%"],
+	"N7": ["Chance to be hit", "-%d %%"], "N8": ["Decoy burst", "applies Umbra"],
+}
 
 var hud_root: Control       # whole in-game HUD (hidden on the title screen)
 var hp_bar: ProgressBar
@@ -96,6 +113,8 @@ class Diamond extends Control:
 	var glyph := ""
 	var font: Font
 	var fsize := 22
+	var slot := ""     # round 3 P2c: when set, a drawn symbol (72x72, frame gold) replaces the letter
+	const ICON_GOLD := Color(0.86, 0.68, 0.36)
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 	func _draw() -> void:
@@ -106,11 +125,61 @@ class Diamond extends Control:
 		var ri := r * 0.72
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -ri), c + Vector2(ri, 0), c + Vector2(0, ri), c + Vector2(-ri, 0)]), Color(col.darkened(0.45), 0.95))
 		pts.append(pts[0])
-		draw_polyline(pts, Color(0.86, 0.68, 0.36), 2.0, true)
+		draw_polyline(pts, ICON_GOLD, 2.0, true)
+		if slot != "":
+			_symbol(c, 36.0)
+			return
 		if font and glyph != "":
 			var ts := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
 			draw_string_outline(font, c + Vector2(-ts.x * 0.5, ts.y * 0.32), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, 5, Color(0, 0, 0, 0.9))
 			draw_string(font, c + Vector2(-ts.x * 0.5, ts.y * 0.32), glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1, 0.96, 0.88))
+
+	# ---- round 3 P2c slot symbols (own drawing): strike = blade, special = ring, cast = spark, dash = wing,
+	# plea = flame, passive = star, upgrade = chevrons. s = half the 72 px icon box.
+	func _poly(c: Vector2, s: float, pts: Array, rot := 0.0, fill := ICON_GOLD) -> void:
+		var out := PackedVector2Array()
+		for p in pts: out.append(c + (Vector2(p[0], p[1]) * s).rotated(rot))
+		var line := out.duplicate(); line.append(out[0])
+		draw_polyline(line, Color(0, 0, 0, 0.85), 5.0, true)
+		draw_colored_polygon(out, fill)
+	func _symbol(c: Vector2, s: float) -> void:
+		var dk := Color(0.10, 0.07, 0.06)
+		match slot:
+			"attack":   # a short blade, point up-right
+				var rot := PI * 0.25
+				_poly(c, s, [[0.0, -0.95], [0.15, -0.72], [0.15, 0.3], [-0.15, 0.3], [-0.15, -0.72]], rot)
+				_poly(c, s, [[-0.45, 0.3], [0.45, 0.3], [0.45, 0.44], [-0.45, 0.44]], rot)
+				_poly(c, s, [[-0.08, 0.44], [0.08, 0.44], [0.08, 0.8], [-0.08, 0.8]], rot)
+				draw_circle(c + (Vector2(0, 0.9) * s).rotated(rot), 0.12 * s, ICON_GOLD)
+				draw_line(c + (Vector2(0, -0.7) * s).rotated(rot), c + (Vector2(0, 0.25) * s).rotated(rot), dk, 2.0, true)
+			"special":  # a ring with a gem on top
+				draw_arc(c, 0.6 * s, 0.0, TAU, 48, Color(0, 0, 0, 0.85), 0.3 * s, true)
+				draw_arc(c, 0.6 * s, 0.0, TAU, 48, ICON_GOLD, 0.19 * s, true)
+				_poly(c, s, [[0.0, -0.98], [0.2, -0.72], [0.0, -0.48], [-0.2, -0.72]])
+			"cast":     # a four-point spark with small rays
+				_poly(c, s, [[0.0, -0.95], [0.16, -0.16], [0.95, 0.0], [0.16, 0.16], [0.0, 0.95], [-0.16, 0.16], [-0.95, 0.0], [-0.16, -0.16]])
+				for k in 4:
+					var a := PI * 0.25 + k * PI * 0.5
+					draw_line(c + Vector2(cos(a), sin(a)) * 0.38 * s, c + Vector2(cos(a), sin(a)) * 0.66 * s, ICON_GOLD, 3.0, true)
+			"dash":     # a swept wing with feather notches
+				_poly(c, s, [[-0.85, 0.55], [-0.55, -0.05], [-0.1, -0.55], [0.55, -0.85], [0.95, -0.8], [0.6, -0.55], [0.85, -0.45],
+					[0.45, -0.22], [0.7, -0.08], [0.25, 0.1], [0.45, 0.25], [-0.05, 0.38], [0.1, 0.5], [-0.45, 0.55]])
+			"plea":     # a flame with a darker heart
+				_poly(c, s, [[0.05, -0.98], [0.3, -0.55], [0.55, -0.15], [0.6, 0.25], [0.45, 0.62], [0.15, 0.85], [-0.15, 0.85],
+					[-0.45, 0.62], [-0.6, 0.25], [-0.5, -0.1], [-0.3, 0.1], [-0.25, -0.35], [-0.05, -0.55]])
+				_poly(c, s, [[0.0, -0.15], [0.22, 0.22], [0.28, 0.5], [0.1, 0.7], [-0.1, 0.7], [-0.28, 0.5], [-0.2, 0.2]], 0.0, Color(0.55, 0.2, 0.08))
+			"upgrade":  # two chevrons pointing up
+				for k in 2:
+					var y := -0.5 + k * 0.55
+					_poly(c, s, [[0.0, y - 0.35], [0.7, y + 0.3], [0.45, y + 0.3], [0.0, y - 0.08], [-0.45, y + 0.3], [-0.7, y + 0.3]])
+			_:          # passive: an eight-point star
+				var pts := []
+				for k in 16:
+					var a := -PI * 0.5 + k * PI / 8.0
+					var rr := 0.92 if k % 2 == 0 else 0.42
+					if k % 4 == 2: rr = 0.62
+					pts.append([cos(a) * rr, sin(a) * rr])
+				_poly(c, s, pts)
 
 func _slate(alpha := 0.96, border := GOLD, bw := 2, margin := 22) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -669,27 +738,34 @@ func show_boons(choices: Array, god: String) -> void:
 		var p := TextureRect.new(); p.texture = tex
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_place_portrait(p, tex, 330.0, 82.0, 996.0)
+		_place_portrait(p, tex, 330.0, 140.0, 940.0)
 		root.add_child(p)
-	var col := VBoxContainer.new()
-	col.position = Vector2(640, 110); col.custom_minimum_size = Vector2(1220, 0)
-	col.add_theme_constant_override("separation", 14)
-	root.add_child(col)
-	# banner
+	# round 3 P2c: banner across the full width (1920x150), the giver's name large, epithet under it
 	var ban := PanelContainer.new()
-	var bs := _slate(0.97, GOLD_HI, 2, 16)
-	bs.bg_color = Color(gcol.darkened(0.7), 0.97)
-	bs.content_margin_left = 34; bs.content_margin_right = 34
-	_framed(ban, bs)
-	ban.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	col.add_child(ban)
-	var bv := VBoxContainer.new(); bv.add_theme_constant_override("separation", -2)
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = Color(gcol.darkened(0.72), 0.97)
+	bs.border_color = GOLD_HI; bs.border_width_bottom = 3; bs.border_width_top = 0
+	bs.shadow_color = Color(0, 0, 0, 0.6); bs.shadow_size = 14
+	bs.content_margin_top = 6; bs.content_margin_bottom = 8
+	ban.add_theme_stylebox_override("panel", bs)
+	ban.position = Vector2.ZERO; ban.size = Vector2(1920, 150); ban.custom_minimum_size = Vector2(1920, 150)
+	ban.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(ban)
+	var bv := VBoxContainer.new(); bv.add_theme_constant_override("separation", -10)
+	bv.alignment = BoxContainer.ALIGNMENT_CENTER
 	ban.add_child(bv)
-	var t := _lbl("BOONS OF %s" % god.to_upper(), FONT_HEAD, 48, Color(1, 0.95, 0.85), 8)
+	var t := _lbl("BOONS OF %s" % god.to_upper(), FONT_HEAD, 70, Color(1, 0.95, 0.85), 10)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bv.add_child(t)
-	var ep := _lbl(String(sp.title), FONT_SC, 34, gcol.lightened(0.35), 5)
+	var ep := _lbl(String(sp.title), FONT_SC, 34, gcol.lightened(0.4), 5)
+	ep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ep.visible = String(sp.title) != ""
 	bv.add_child(ep)
-	if quote != "":
+	var col := VBoxContainer.new()
+	col.position = Vector2(640, 168); col.custom_minimum_size = Vector2(1220, 0)
+	col.add_theme_constant_override("separation", 12)
+	root.add_child(col)
+	if quote != "" and choices.size() <= 3:   # 4 cards (Generous Wheel) need the room
 		var q := _lbl("“%s”" % quote, FONT_BODY, 27, BONE, 5)
 		q.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		q.custom_minimum_size = Vector2(1180, 0)
@@ -710,7 +786,7 @@ func show_boons(choices: Array, god: String) -> void:
 
 func _boon_card(c, gcol: Color) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(1180, 156)
+	b.custom_minimum_size = Vector2(1180, 192)   # round 3 P2c: + value row (children do not size a Button)
 	var rar: String = String(c.rarity)
 	var rcol: Color = Data.RARITY.get(rar, {}).get("tint", BONE) if rar != "common" else Color(1, 0.96, 0.88)
 	# opaque dark slate cards (iter-01 eval: the room showed through); Rare/Epic framed in their colour
@@ -722,7 +798,8 @@ func _boon_card(c, gcol: Color) -> Button:
 	b.add_child(h)
 	var slot: String = String(c.boon.get("slot", ""))
 	var d := Diamond.new(); d.col = gcol; d.glyph = SLOT_GLYPH.get(slot, "✦"); d.font = FONT_HEAD; d.fsize = 40
-	d.custom_minimum_size = Vector2(124, 124); d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	d.slot = slot if slot != "" else ("duo" if c.boon.has("req") else "")
+	d.custom_minimum_size = Vector2(118, 118); d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(d)
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL; v.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -732,15 +809,47 @@ func _boon_card(c, gcol: Color) -> Button:
 	var nm := _lbl(String(c.boon.name), FONT_HEAD, 36, rcol, 6)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(nm)
+	# round 3 P2c: slot name moved into the top row (room for the value row)
+	var sl := _lbl(SLOT_NAME.get(slot, "Duo" if c.boon.has("req") else slot.capitalize()), FONT_SC, 34, GOLD, 4)
+	top.add_child(sl)
+	var gap := Control.new(); gap.custom_minimum_size = Vector2(26, 0); gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(gap)
 	var tag := _lbl(rar.to_upper(), FONT_SC, 34, rcol, 5)
 	top.add_child(tag)
-	var sl := _lbl(SLOT_NAME.get(slot, slot.capitalize()), FONT_SC, 34, GOLD, 4)
-	v.add_child(sl)
 	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 28, BONE, 5)
 	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ds.custom_minimum_size = Vector2(980, 0)
 	v.add_child(ds)
+	var st := _boon_stat(c.boon, rar)
+	if st.size() == 2:
+		var rule := ColorRect.new(); rule.color = Color(GOLD, 0.35); rule.custom_minimum_size = Vector2(0, 2)
+		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(rule)
+		var row := HBoxContainer.new(); row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.name = "ValueRow"
+		v.add_child(row)
+		var la := _lbl(String(st[0]), FONT_BODY, 30, Color(BONE, 0.82), 4)
+		la.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(la)
+		var va := _lbl(String(st[1]), FONT_BOLD, 34, rcol, 5)
+		va.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(va)
 	return b
+
+## [label, value] for a card's value row (BOON_STAT; a duo shows its two gods).
+func _boon_stat(b: Dictionary, rarity: String) -> Array:
+	if b.has("req"):
+		var names := []
+		for g in b.req: names.append(String(Data.GODS[g].name) if Data.GODS.has(g) else String(g).capitalize())
+		return ["Duo of", " + ".join(names)]
+	var e: Array = BOON_STAT.get(String(b.get("id", "")), [])
+	if e.size() != 2: return []
+	var fmt := String(e[1])
+	var v: float = float(b.get("val", 0)) * float(Data.RARITY.get(rarity, {"mult": 1.0}).mult)
+	var probe := fmt.replace("%%", "")
+	if probe.find("%.1f") >= 0: return [e[0], fmt % v]
+	if probe.find("%d") >= 0: return [e[0], fmt % int(round(v))]
+	return [e[0], fmt]
 
 func _tint_card(b: Button, rcol: Color) -> void:
 	for st in ["normal", "hover", "focus"]:
