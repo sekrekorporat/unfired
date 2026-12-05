@@ -96,7 +96,7 @@ const LIB := {
 		# open" (within-speaker IoU 0.8+). Now three silhouettes:
 		# talk: weight on one hip, the left hand on that hip (elbow out), the right hand lifted to her chin, head tilted
 		"talk": {"clip": "Idle", "t": 0.9,
-			"aim": {"upperarm_r": Vector3(-0.32, -0.62, 0.72), "lowerarm_r": Vector3(0.45, 0.84, 0.3), "hand_r": Vector3(0.3, 0.9, 0.3),
+			"aim": {"upperarm_r": Vector3(-0.32, -0.66, 0.68), "lowerarm_r": Vector3(0.5, 0.75, 0.45), "hand_r": Vector3(0.4, 0.65, 0.62),
 				"upperarm_l": Vector3(0.66, -0.68, -0.3), "lowerarm_l": Vector3(-0.5, -0.42, 0.55), "hand_l": Vector3(-0.6, -0.5, 0.4),
 				"thigh_l": Vector3(0.06, -1.0, 0.02), "thigh_r": Vector3(-0.1, -1.0, 0.06)},
 			"turn": [["spine_01", Z, 6.0], ["spine_03", Z, -4.0], ["Head", Z, 9.0], ["Head", Y, 10.0], ["Head", X, -4.0]]},
@@ -117,16 +117,16 @@ const LIB := {
 	"charon": {
 		# hunched, silent: bent forward over the oar, both hands on it
 		"talk": {"clip": "Idle", "t": 1.8,
-			"aim": {"upperarm_r": Vector3(-0.15, -0.55, 0.82), "lowerarm_r": Vector3(0.2, 0.25, 0.95), "hand_r": Vector3(0.2, 0.35, 0.9),
+			"aim": {"upperarm_r": Vector3(-0.6, -0.6, 0.5), "lowerarm_r": Vector3(-0.25, 0.3, 0.92), "hand_r": Vector3(-0.2, 0.35, 0.9),
 				"upperarm_l": Vector3(0.15, -0.72, 0.68), "lowerarm_l": Vector3(-0.42, -0.05, 0.9), "hand_l": Vector3(-0.4, 0.2, 0.9)},
 			"turn": [["spine_01", X, 10.0], ["spine_02", X, 10.0], ["spine_03", X, 8.0], ["neck_01", X, -12.0], ["Head", Y, 10.0]],
-			"prop": {"dir": Vector3(0.05, 1.0, 0.08), "grip": -0.15}},
+			"prop": {"dir": Vector3(-0.3, 1.0, 0.05), "grip": -0.3}},
 		# trade: the free hand held out, palm up, for obols
 		"trade": {"clip": "Idle", "t": 0.7,
-			"aim": {"upperarm_r": Vector3(-0.25, -0.75, 0.6), "lowerarm_r": Vector3(0.1, 0.35, 0.93),
+			"aim": {"upperarm_r": Vector3(-0.6, -0.65, 0.45), "lowerarm_r": Vector3(-0.2, 0.35, 0.92),
 				"upperarm_l": Vector3(0.38, -0.35, 0.85), "lowerarm_l": Vector3(0.35, 0.05, 0.94), "hand_l": Vector3(0.45, 0.0, 0.9)},
 			"turn": [["spine_01", X, 8.0], ["spine_02", X, 8.0], ["neck_01", X, -10.0], ["Head", Y, 16.0]],
-			"prop": {"dir": Vector3(-0.1, 1.0, 0.05), "grip": -0.25}},
+			"prop": {"dir": Vector3(-0.35, 1.0, 0.05), "grip": -0.35}},
 	},
 	"hades": {
 		# weary, seated: the only seated portrait; elbow on the knee, forearm hanging forward over it, head low
