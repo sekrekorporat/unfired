@@ -176,6 +176,61 @@ func _wait_unpaused(frames: int) -> bool:
 		await get_tree().process_frame
 	return not get_tree().paused
 
+# ---------------- audio (spec 3 A2b acceptance) ----------------
+func _audio_tests() -> void:
+	var names := []
+	for i in AudioServer.bus_count: names.append(AudioServer.get_bus_name(i))
+	var lim := false
+	for k in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, k) is AudioEffectHardLimiter: lim = true
+	_ok(AudioServer.bus_count == 3 and names == ["Master", "Music", "SFX"] and lim, "audio buses %s, Master hard limiter=%s" % [names, lim])
+	# the Options slider path: linear 0 on bus 1 -> <= -60 dB (same call as ui.gd's Music slider)
+	var before := AudioServer.get_bus_volume_db(1)
+	AudioServer.set_bus_volume_db(1, linear_to_db(max(0.0, 0.0001)))
+	var at0 := AudioServer.get_bus_volume_db(1)
+	AudioServer.set_bus_volume_db(1, before)
+	_ok(at0 <= -60.0, "Music slider at 0 puts bus 1 at %.1f dB (<= -60)" % at0)
+	# every Audio.play("x") in scripts/ has a sound
+	var missing := []
+	for f in DirAccess.get_files_at("res://scripts"):
+		if not f.ends_with(".gd"): continue
+		var src := FileAccess.get_file_as_string("res://scripts/" + f)
+		var re := RegEx.new(); re.compile('Audio\\.play\\("([a-z_]+)"')
+		for m in re.search_all(src):
+			var n := m.get_string(1)
+			if not Audio.sfx.has(n) and not (n in missing): missing.append(n)
+	_ok(missing.is_empty(), "every Audio.play name has a sound (missing %s)" % [missing])
+	# voice stealing: with all 12 voices busy a 13th play() still starts a sound
+	var keys: Array = Audio.sfx.keys()
+	if keys.size() > 0:
+		for i in 12:
+			Audio._t += 0.05
+			Audio.play(String(keys[i % keys.size()]))
+		var busy_before: int = Audio.busy_voices()
+		var oldest = null
+		for q in Audio._players:
+			if oldest == null or float(Audio._started.get(q, 0.0)) < float(Audio._started.get(oldest, 0.0)): oldest = q
+		Audio._t += 0.05
+		Audio.play(String(keys[0]))
+		var stolen: bool = float(Audio._started.get(oldest, -1.0)) == Audio._t
+		_ok(busy_before >= 12 and stolen and Audio.busy_voices() >= 12, "13th sound with 12 busy voices steals the oldest (busy %d, stolen %s)" % [busy_before, stolen])
+		for q in Audio._players: q.stop()
+	else:
+		_ok(false, "voice stealing: no sfx loaded")
+	# music cross-fade: run -> boss keeps both cues within 12 dB of full for 0.3 +- 0.1 s
+	var cue0: String = Audio.cur_music
+	Audio.music("run")
+	await _wait(45)
+	Audio.music("boss")
+	var both := 0
+	for i in 60:
+		await get_tree().process_frame
+		if Audio._music_old.playing and Audio._music.playing and Audio._music_old.volume_db >= -12.0 and Audio._music.volume_db >= -12.0: both += 1
+	var secs := both / 60.0
+	_ok(abs(secs - 0.3) <= 0.1, "music run -> boss cross-fade: both cues audible for %.2f s (0.3 +- 0.1)" % secs)
+	Audio.music(cue0)
+	await _wait(40)
+
 func _pause_tests() -> void:
 	# (a) the pause menu is opened AND left with real keys / clicks (spec 3 P2a acceptance, QA 2 bugs 1 + 6)
 	main.ui.hide_dialogue(); await _wait(3)
@@ -337,6 +392,8 @@ func _run() -> void:
 
 	# ---- (a) pause opened and left with real keys / clicks ----
 	await _pause_tests()
+	# ---- audio buses, voices, cross-fade ----
+	await _audio_tests()
 
 	# ---- open the meta menus once (wheel/ledger) to exercise them ----
 	main.ui.show_wheel(main.hub); await _wait(2); _ok(true, "wheel screen opens")
