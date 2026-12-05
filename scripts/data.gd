@@ -43,7 +43,7 @@ var BOONS := [
 	{"id":"H7","god":"hephaestus","slot":"passive","name":"Tempered Clay","val":8,"desc":"Applying Scorch grants a heat-shield (absorb %d)."},
 	{"id":"H8","god":"hephaestus","slot":"upgrade","name":"Overfire","val":15,"desc":"Fully-Scorched foes take +%d%% all damage."},
 	# Demeter
-	{"id":"D1","god":"demeter","slot":"attack","name":"Thornstrike","val":6,"desc":"Attacks Bloom; a Bloomed foe is rooted %.1fs."},
+	{"id":"D1","god":"demeter","slot":"attack","name":"Thornstrike","val":0.6,"desc":"Attacks Bloom; a Bloomed foe is rooted %.1fs."},
 	{"id":"D2","god":"demeter","slot":"special","name":"Harvest Sweep","val":3,"desc":"Special scatters %d Bloom motes."},
 	{"id":"D3","god":"demeter","slot":"cast","name":"Seedshard","val":8,"desc":"Shards sprout a thorn patch: roots + %d dmg over 3s."},
 	{"id":"D4","god":"demeter","slot":"dash","name":"Verdant Step","val":4,"desc":"Dash drops a Bloom mote; motes heal +%d HP."},
@@ -52,7 +52,7 @@ var BOONS := [
 	{"id":"D7","god":"demeter","slot":"passive","name":"Deep Roots","val":20,"desc":"Rooted enemies take +%d%% damage."},
 	{"id":"D8","god":"demeter","slot":"upgrade","name":"Perennial","val":1,"desc":"Bloom lasts longer and spreads on death."},
 	# Nyx
-	{"id":"N1","god":"nyx","slot":"attack","name":"Ashen Strike","val":150,"desc":"Backstabs apply Umbra and crit (x%.1f)."},
+	{"id":"N1","god":"nyx","slot":"attack","name":"Ashen Strike","val":150,"desc":"Backstabs apply Umbra and always crit (×1.5 damage)."},
 	{"id":"N2","god":"nyx","slot":"special","name":"Veil Spin","val":1,"desc":"Special cloaks you 0.8s and leaves an Umbra cloud."},
 	{"id":"N3","god":"nyx","slot":"cast","name":"Gloomshard","val":3,"desc":"Shards blind the foe %ds (free backstabs)."},
 	{"id":"N4","god":"nyx","slot":"dash","name":"Nightstep","val":2,"desc":"Dash leaves a decoy that taunts %ds; taunted foes get crit."},
