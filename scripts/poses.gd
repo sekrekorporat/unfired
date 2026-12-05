@@ -106,13 +106,14 @@ const LIB := {
 				"upperarm_r": Vector3(-0.45, -0.86, -0.22), "lowerarm_r": Vector3(-0.42, -0.9, 0.05), "hand_r": Vector3(-0.5, -0.85, 0.1),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
 			"turn": [["spine_02", Y, 14.0], ["spine_03", X, -3.0], ["Head", Y, 12.0], ["Head", X, 6.0], ["Head", Z, -5.0]]},
-		# upgrade: both hands raised to the chest around a small night orb, elbows out wide, head tilted down to it
+		# upgrade (round 4 pass 2): the A renders gave talk-upgrade IoU 0.74 (spec: Nyx <= 0.65) with both hands at the chest.
+		# Now she lifts the night orb high on the far side (screen-left), the other hand at her heart, head up to the orb.
 		"upgrade": {"clip": "Idle", "t": 2.2,
-			"aim": {"upperarm_r": Vector3(-0.7, -0.55, 0.45), "lowerarm_r": Vector3(0.65, 0.12, 0.75), "hand_r": Vector3(0.55, 0.3, 0.75),
-				"upperarm_l": Vector3(0.7, -0.55, 0.45), "lowerarm_l": Vector3(-0.65, 0.12, 0.75), "hand_l": Vector3(-0.55, 0.3, 0.75),
+			"aim": {"upperarm_r": Vector3(-0.62, 0.5, 0.42), "lowerarm_r": Vector3(-0.3, 0.88, 0.3), "hand_r": Vector3(-0.15, 0.95, 0.25),
+				"upperarm_l": Vector3(0.3, -0.88, 0.3), "lowerarm_l": Vector3(-0.55, 0.45, 0.7), "hand_l": Vector3(-0.6, 0.3, 0.72),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
-			"turn": [["spine_03", X, -4.0], ["Head", X, 16.0], ["Head", Z, -10.0], ["Head", Y, 8.0]],
-			"orb": {"color": Color(0.62, 0.45, 1.0), "at": Vector3(0.01, 1.33, 0.36), "r": 0.07}},
+			"turn": [["spine_03", X, -4.0], ["Head", X, -10.0], ["Head", Y, -10.0], ["Head", Z, 6.0]],
+			"orb": {"color": Color(0.62, 0.45, 1.0), "at": Vector3(-0.47, 2.02, 0.2), "r": 0.08}},
 	},
 	"charon": {
 		# hunched, silent: bent forward over the oar, both hands on it
