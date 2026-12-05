@@ -300,11 +300,12 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 		_die(source)
 
 func _apply_dmg_raw(amount: float, crit: bool) -> void:
+	var shown := minf(amount, maxf(hp, 0.0))   # no overkill numbers (test kills showed "99999")
 	hp -= amount
-	if amount >= 1.0:
+	if shown >= 1.0:
 		var dn = preload("res://scripts/damage_number.gd").new()
 		get_parent().add_child(dn)
-		dn.show_num(amount, global_position + Vector3(0,1.6,0), crit)
+		dn.show_num(shown, global_position + Vector3(0,1.6,0), crit)
 	if hp <= 0.0 and alive:
 		_die(null)
 

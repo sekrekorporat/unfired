@@ -10,6 +10,10 @@ const KINDS := {"ananke":"ananke", "boreas":"boreas", "hephaestus":"hephaestus",
 const RIM := {"ananke":Color(1.0,0.8,0.4), "boreas":Color(0.55,0.85,1.0), "hephaestus":Color(1.0,0.5,0.2),
 	"demeter":Color(0.6,1.0,0.45), "nyx":Color(0.7,0.5,1.0), "charon":Color(0.7,0.5,1.0), "hades":Color(1.0,0.3,0.2), "kilnwarden":Color(1.0,0.5,0.15)}
 
+## v2.2: a different pose per speaker (sean msg 37795; eval: "same stiff pose for every god").
+const POSE := {"ananke": ["Idle_Talking", 0.4], "boreas": ["Spell_Simple_Idle", 0.6], "hephaestus": ["Idle_Talking", 1.2],
+	"demeter": ["Idle_Talking", 2.2], "nyx": ["Idle", 0.8], "charon": ["Idle", 1.6], "hades": ["Idle_Talking", 3.4]}
+
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	if "--out" in a: out = a[a.find("--out") + 1]
@@ -49,7 +53,15 @@ func _render(key: String) -> void:
 	cam.position = Vector3(0, cy - 0.12 * s, d)
 	cam.look_at(Vector3(0, cy, 0))
 	cam.current = true
+	if key in POSE and "loco_idle" in f: f.loco_idle = POSE[key][0]
 	for i in 50: await get_tree().process_frame
+	if key in POSE:
+		var aps := f.find_children("*", "AnimationPlayer", true, false)
+		if aps.size() > 0:
+			var ap := aps[0] as AnimationPlayer
+			if ap.has_animation(POSE[key][0]):
+				ap.play(POSE[key][0]); ap.seek(minf(POSE[key][1], ap.current_animation_length * 0.9), true); ap.speed_scale = 0.0
+		for i in 3: await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	sv.get_texture().get_image().save_png("%s/%s.png" % [out, key])
 	sv.queue_free()

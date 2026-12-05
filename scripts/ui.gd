@@ -128,6 +128,8 @@ func _lbl(text: String, font: Font, size: int, col: Color, outline := 5) -> Labe
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", col)
 	l.add_theme_constant_override("outline_size", outline)
+	if outline == 0:   # ink on parchment: no theme drop-shadow (it smudged the dialogue text once the theme reached the HUD)
+		l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 	return l
 
 func _make_theme() -> Theme:
@@ -166,7 +168,12 @@ func _make_theme() -> Theme:
 func _ready() -> void:
 	add_to_group("hud")
 	layer = 10
-	if get_tree() and get_tree().root: get_tree().root.theme = _make_theme()
+	var th := _make_theme()
+	if get_tree() and get_tree().root: get_tree().root.theme = th
+	# v2.2: a CanvasLayer breaks theme inheritance, so modal buttons fell back to Godot's default font.
+	# Give every top-level Control of this layer the game theme.
+	child_entered_tree.connect(func(n: Node) -> void:
+		if n is Control and (n as Control).theme == null: (n as Control).theme = th)
 	_build_hud()
 	Game.hp_changed.connect(_on_hp)
 	Game.plea_changed.connect(_on_plea)
@@ -248,7 +255,7 @@ func _build_hud() -> void:
 
 	# --- boss bar: top centre, name above ---
 	boss_box = VBoxContainer.new()
-	boss_box.position = Vector2(510, 40)
+	boss_box.position = Vector2(510, 104)   # below the room title (they overlapped at y 40-80)
 	boss_box.custom_minimum_size = Vector2(900, 40)
 	boss_box.add_theme_constant_override("separation", 6)
 	boss_box.visible = false
@@ -614,6 +621,7 @@ func _tint_card(b: Button, rcol: Color) -> void:
 		if sb0 is StyleBoxFlat:
 			var sb := (sb0 as StyleBoxFlat).duplicate() as StyleBoxFlat
 			sb.bg_color = Color(sb.bg_color.lerp(Color(0.07, 0.05, 0.07), 0.5), 0.96)
+			sb.draw_center = true   # theme focus style is outline-only; cards must stay opaque
 			if rcol.a > 0.0:
 				sb.border_color = rcol if st == "normal" else rcol.lightened(0.3)
 				sb.set_border_width_all(max(2, sb.border_width_left))

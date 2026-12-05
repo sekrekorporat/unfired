@@ -118,12 +118,13 @@ func apply_status(_g: String, _s: int) -> void:
 
 func take_hit(amount: float, dir: Vector3, _heavy: bool, crit: bool, _src: Node) -> void:
 	if not alive: return
+	var shown := minf(amount, maxf(hp, 0.0))   # no overkill numbers
 	hp -= amount
 	if Game.boons.get("attack",{}).get("id","")=="H1" or Game.boons.get("cast",{}).get("id","")=="H3":
 		killed_by_scorch = true  # player had a scorch source equipped at kill-time
 	var dn = preload("res://scripts/damage_number.gd").new()
 	get_parent().add_child(dn)
-	dn.show_num(amount, global_position + Vector3(0,3.4,0), crit)
+	dn.show_num(shown, global_position + Vector3(0,3.4,0), crit)
 	_flash(Color(1,1,1))
 	emit_signal("boss_hp", hp, maxhp)
 	if hp <= 0.0:

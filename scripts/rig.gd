@@ -207,6 +207,7 @@ func _dress_player() -> void:
 	scale = Vector3.ONE * 0.86
 	_skin(Color(0.82, 0.66, 0.52), 0.7)
 	_q_body(false, Color(0.82, 0.66, 0.52), ["Hair_SimpleParted"], Color(0.42, 0.30, 0.22), true)
+	_q_garment(Q_MR, ["Body", "Bracer"], Color(0.30, 0.78, 0.80))   # teal-glazed tunic + bracers
 	var glaze := Clay.mat(Color(0.16, 0.52, 0.56), 0.8)
 	var dark := Clay.mat(Color(0.12, 0.10, 0.12), 0.6)
 	# sash across the chest + belt
