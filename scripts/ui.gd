@@ -635,6 +635,38 @@ func when_line_done(cb: Callable, max_s := 3.0) -> void:
 		return
 	get_tree().create_timer(0.1).timeout.connect(func(): when_line_done(cb, max_s - 0.1))
 
+## Round 4: a line spoken while the fight goes on: a subtitle under the boss bar (speaker name + line), no portrait,
+## no talk card, the HUD stays up. Fades out on its own.
+var _bark_box: Control
+func bark(who: String, text: String) -> void:
+	if not hud_root: return
+	if _bark_box and is_instance_valid(_bark_box): _bark_box.queue_free()
+	var sp: Dictionary = SPEAKERS.get(who, {"title": "", "col": GOLD})
+	var pc := PanelContainer.new(); pc.name = "Bark"
+	var st := _slate(0.88, Color(sp.col, 0.9), 2, 12)
+	st.content_margin_left = 24; st.content_margin_right = 24
+	st.shadow_size = 6
+	_framed(pc, st)
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(pc)
+	_bark_box = pc
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", -2)
+	pc.add_child(v)
+	v.add_child(_lbl(who.to_upper(), FONT_HEAD, 28, Color(sp.col).lightened(0.35), 5))
+	var l := _lbl(text, FONT_BOLD, 28, BONE, 6)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(minf(860.0, 40.0 + text.length() * 14.0), 0)
+	v.add_child(l)
+	pc.resized.connect(func(): pc.position = Vector2((1920.0 - pc.size.x) * 0.5, 196.0))
+	pc.position = Vector2(560, 196)
+	var dur: float = clampf(2.0 + text.length() * 0.045, 3.0, 6.0)
+	pc.modulate.a = 0.0
+	var tw := pc.create_tween()
+	tw.tween_property(pc, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(dur)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(pc.queue_free)
+
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
 	if boss_box: boss_box.position.x = 510.0

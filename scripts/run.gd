@@ -118,7 +118,7 @@ func _start_combat(types: Array) -> void:
 	if idx == stops.size()-1: pass
 	_watch_clear()
 	if types == ["elite"]:
-		_say("Ananke", "elite")
+		_say("Ananke", "elite", true)
 
 func _watch_clear() -> void:
 	# poll every 0.3s for room clear
@@ -337,7 +337,8 @@ func spawn_adds(n: int, at: Vector3) -> void:
 		e.global_position = at + Vector3(randf_range(-3,3),0,randf_range(-3,3))
 
 func boss_line(cond: String) -> void:
-	_say("Kilnwarden", cond)
+	# round 4 (M2 "HUD stays visible"): the half-health line comes mid-fight, so it is a subtitle, not a conversation
+	_say("Kilnwarden", cond, cond == "boss_half")
 
 func _on_boss_dead() -> void:
 	if ui: ui.set_boss_hp(0, 1)
@@ -407,11 +408,14 @@ func _check_ledger_victory() -> void:
 	Save.save_game()
 
 # ---------- dialogue ----------
-func _say(who: String, cond: String) -> void:
+func _say(who: String, cond: String, bark := false) -> void:
 	var pool := Data.LINES.filter(func(l): return l.who == who and l.cond == cond and not Save.line_seen(l.text))
 	if pool.is_empty():
 		pool = Data.LINES.filter(func(l): return l.who == who and l.cond == cond)
 	if pool.is_empty(): return
 	var line = pool[randi() % pool.size()]
 	Save.mark_line(line.text)
+	if bark and ui and ui.has_method("bark"):
+		ui.bark(who, line.text)
+		return
 	if ui: ui.say(who, line.text, Poses.ctx_for(cond))

@@ -591,10 +591,16 @@ func _run() -> void:
 	await _shot("05_boss")
 	await _boss_fight_shot(run, boss)
 	# chip the boss down in stages so phase changes + telegraphs fire
+	var hud_gone := 0; var barks := 0
 	for stage in 4:
 		if boss and is_instance_valid(boss):
 			boss.take_hit(260.0, Vector3.ZERO, true, false, null)
 			await _wait(8)
+			if boss and is_instance_valid(boss) and boss.get("alive"):
+				if not main.ui.hp_bar.is_visible_in_tree() or not main.ui.plea_bar.is_visible_in_tree(): hud_gone += 1
+				var bb = main.ui.get("_bark_box")
+				if bb != null and is_instance_valid(bb): barks += 1
+	_ok(hud_gone == 0, "boss fight: HP + PLEA bars visible after every hit stage (%d stages hidden, %d with a subtitle line)" % [hud_gone, barks])
 	await _wait(4)
 	_ok(run.awaiting == "surface", "boss defeated → surface choice")
 	await _shot("06_surface")
