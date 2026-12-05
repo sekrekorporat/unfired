@@ -1,0 +1,382 @@
+extends CharacterBody3D
+class_name Player
+## Player — clay child. 3-hit combo, special spin, clay-shard cast, i-frame dash (2 charges),
+## plea super, input buffering, dash-cancel. Feel targets from research_hades.md §1.
+
+const SPEED := 6.0
+const DASH_SPEED := 22.0
+const DASH_TIME := 0.18
+const DASH_RECHARGE := 0.6
+const BUFFER := 0.14
+const COMBO_WINDOW := 0.5
+
+@export var test_mode := false
+
+var face := Vector3(0, 0, 1)
+var move_dir := Vector3.ZERO
+var invuln := 0.0
+var attack_lock := 0.0
+var combo_step := 0
+var combo_timer := 0.0
+var dash_t := 0.0
+var dash_charges := 2
+var dash_cd := [0.0, 0.0]
+var special_cd := 0.0
+var cast_cd := 0.0
+var buffer_action := ""
+var buffer_t := 0.0
+var shards_out := []     # dropped shards to reclaim
+var shards_held := 3
+var dashing := false
+var dash_did_strike := false
+var alive := true
+var _mouse_recent := 0.0
+var model: Node3D
+var _swing: MeshInstance3D
+
+func _ready() -> void:
+	add_to_group("player")
+	dash_charges = Game.dash_charges
+	model = Clay.figure("player")
+	add_child(model)
+	# swing flash mesh (hidden)
+	_swing = MeshInstance3D.new()
+	var cm := CylinderMesh.new(); cm.top_radius = 1.8; cm.bottom_radius = 0.1; cm.height = 0.1
+	_swing.mesh = cm
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(1,1,1,0.5); sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_swing.material_override = sm
+	_swing.visible = false
+	_swing.rotation.x = deg_to_rad(90)
+	add_child(_swing)
+	# collider
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new(); cap.radius = 0.3; cap.height = 1.2
+	col.shape = cap; col.position.y = 0.6
+	add_child(col)
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e is InputEventMouseMotion:
+		_mouse_recent = 1.5
+
+func _physics_process(delta: float) -> void:
+	if not alive: return
+	Game.run_time += delta
+	invuln = max(0.0, invuln - delta)
+	attack_lock = max(0.0, attack_lock - delta)
+	special_cd = max(0.0, special_cd - delta)
+	cast_cd = max(0.0, cast_cd - delta)
+	combo_timer = max(0.0, combo_timer - delta)
+	buffer_t = max(0.0, buffer_t - delta)
+	_mouse_recent = max(0.0, _mouse_recent - delta)
+	if combo_timer <= 0.0: combo_step = 0
+	for i in dash_charges_total():
+		if i < dash_cd.size():
+			dash_cd[i] = max(0.0, dash_cd[i] - delta)
+
+	# ---- aim / facing ----
+	var mv := Vector3(Input.get_axis("move_left","move_right"), 0, Input.get_axis("move_up","move_down"))
+	if mv.length() > 1.0: mv = mv.normalized()
+	move_dir = mv
+	var aim := _aim_dir()
+	if aim != Vector3.ZERO:
+		face = aim
+
+	# ---- dash movement ----
+	if dashing:
+		dash_t -= delta
+		velocity = face * DASH_SPEED
+		if dash_t <= 0.0:
+			dashing = false
+	else:
+		var sp := SPEED
+		if attack_lock > 0.0: sp *= 0.25
+		velocity = move_dir * sp
+
+	move_and_slide()
+	if model and face != Vector3.ZERO:
+		model.rotation.y = atan2(face.x, face.z)
+
+	# ---- buffered input ----
+	_read_inputs()
+	_consume_buffer()
+
+	# plea passive refill is tiny; mostly from hits
+	Game.add_plea(delta * 1.5)
+
+func dash_charges_total() -> int:
+	return Game.dash_charges
+
+func _aim_dir() -> Vector3:
+	if not test_mode and _mouse_recent > 0.0:
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			var mp := get_viewport().get_mouse_position()
+			var from := cam.project_ray_origin(mp)
+			var dir := cam.project_ray_normal(mp)
+			if abs(dir.y) > 0.001:
+				var t := (global_position.y + 0.6 - from.y) / dir.y
+				if t > 0.0:
+					var hit := from + dir * t
+					var d := hit - global_position
+					d.y = 0
+					if d.length() > 0.2: return d.normalized()
+	if move_dir.length() > 0.1:
+		return move_dir.normalized()
+	return Vector3.ZERO
+
+func _read_inputs() -> void:
+	if Input.is_action_just_pressed("attack"): _buffer("attack")
+	if Input.is_action_just_pressed("special"): _buffer("special")
+	if Input.is_action_just_pressed("cast"): _buffer("cast")
+	if Input.is_action_just_pressed("dash"): _buffer("dash")
+	if Input.is_action_just_pressed("plea"): _buffer("plea")
+
+func _buffer(a: String) -> void:
+	buffer_action = a; buffer_t = BUFFER
+
+# Test / external entry point (also used by the headless harness).
+func press(a: String) -> void:
+	_buffer(a); _consume_buffer()
+
+func _consume_buffer() -> void:
+	if buffer_t <= 0.0 or buffer_action == "": return
+	var a := buffer_action
+	match a:
+		"dash":
+			if _try_dash(): _clear_buffer()
+		"attack":
+			if dashing and not dash_did_strike:
+				_dash_strike(); _clear_buffer()
+			elif attack_lock <= 0.0:
+				_attack(); _clear_buffer()
+		"special":
+			if special_cd <= 0.0 and attack_lock <= 0.0:
+				_special(); _clear_buffer()
+		"cast":
+			if cast_cd <= 0.0:
+				_cast(); _clear_buffer()
+		"plea":
+			_plea(); _clear_buffer()
+
+func _clear_buffer() -> void:
+	buffer_action = ""; buffer_t = 0.0
+
+# ---------- moves ----------
+func _try_dash() -> bool:
+	var tot := dash_charges_total()
+	for i in tot:
+		if i < dash_cd.size() and dash_cd[i] <= 0.0:
+			dash_cd[i] = DASH_RECHARGE * Game.dash_recharge_mult
+			dashing = true
+			dash_t = DASH_TIME
+			dash_did_strike = false
+			invuln = max(invuln, DASH_TIME + 0.02)   # full i-frames
+			attack_lock = 0.0                         # dash-cancel
+			Audio.play("dash")
+			_dash_trail()
+			return true
+	return false
+
+func _dash_trail() -> void:
+	if Game.status_on("boreas") and Game.boons.get("dash",{}).get("id","")=="B4":
+		_aoe_status("boreas", global_position, 1.3, 1)
+	if Game.status_on("demeter") and Game.boons.get("dash",{}).get("id","")=="D4":
+		_drop_bloom(global_position)
+	if Game.status_on("nyx") and Game.boons.get("dash",{}).get("id","")=="N4":
+		_spawn_decoy(global_position)
+
+func _attack() -> void:
+	combo_step = (combo_step % 3) + 1
+	combo_timer = COMBO_WINDOW
+	attack_lock = 0.22
+	var base: float = [10.0, 10.0, 16.0][combo_step - 1]
+	base = Game.damage(base)
+	var heavy := combo_step == 3
+	_swing_fx(1.7)
+	Audio.play("hit", 1.0 + combo_step*0.05)
+	_hit_arc(global_position, face, 1.9, deg_to_rad(120), base, heavy, "attack")
+
+func _dash_strike() -> void:
+	dash_did_strike = true
+	attack_lock = 0.18
+	var base := Game.damage(18.0)
+	_swing_fx(2.0)
+	_hit_arc(global_position, face, 2.1, deg_to_rad(130), base, true, "attack")
+
+func _special() -> void:
+	special_cd = 0.9
+	attack_lock = 0.3
+	_swing_fx(2.4)
+	Audio.play("special")
+	Juice.shake(0.04, 0.12)
+	var base := Game.damage(18.0)
+	_hit_arc(global_position, face, 2.4, PI, base, true, "special")
+
+func _cast() -> void:
+	if shards_held <= 0:
+		_reclaim_nearest(); return
+	cast_cd = 0.25
+	var n := 1
+	if "twin_firing" in Game.tools: n = 2
+	for i in n:
+		if shards_held <= 0: break
+		shards_held -= 1
+		var sh = preload("res://scripts/shard.gd").new()
+		get_parent().add_child(sh)
+		sh.setup(self, global_position + Vector3(0,0.7,0), face.rotated(Vector3.UP, deg_to_rad((i-0.5*(n-1))*8)))
+	Audio.play("cast")
+
+func _plea() -> void:
+	if not Game.spend_plea(): return
+	var g := Game.favoured_god()
+	if g == "": return
+	Audio.play("plea")
+	Juice.shake(0.12, 0.3)
+	# room-wide signature super
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not is_instance_valid(e): continue
+		var d: float = e.global_position.distance_to(global_position)
+		if d < 7.0:
+			e.take_hit(Game.damage(40.0), (e.global_position-global_position).normalized(), true, false, self)
+			e.apply_status(g, 3)
+	get_tree().call_group("hud", "flash_plea")
+
+# ---------- hit resolution ----------
+func _hit_arc(origin: Vector3, dir: Vector3, reach: float, arc: float, dmg: float, heavy: bool, kind: String) -> void:
+	var hit_any := false
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if not is_instance_valid(e): continue
+		var to: Vector3 = e.global_position - origin
+		to.y = 0
+		var dist := to.length()
+		if dist > reach + 0.6: continue
+		if dist > 0.05 and dir.angle_to(to.normalized()) > arc * 0.5: continue
+		var crit := false
+		# backstab crit (Nyx N1 or wheel Sharp Edge)
+		if (Game.backstab_crit or _has_boon("attack","N1")) and _is_behind(e, origin):
+			crit = true
+		var out := dmg * (1.5 if crit else 1.0)
+		e.take_hit(out, (to.normalized() if dist>0.05 else dir), heavy, crit, self)
+		_apply_on_hit(e, kind)
+		hit_any = true
+	if hit_any:
+		Game.add_plea(6.0)
+		Juice.hitstop(140.0 if heavy else 50.0)
+
+func _apply_on_hit(e, kind: String) -> void:
+	# god statuses from the equipped boon in the matching slot
+	var slotmap := {"attack":"attack","special":"special"}
+	var slot: String = slotmap.get(kind, "")
+	if slot != "" and Game.boons.has(slot):
+		var b = Data.boon_by_id(Game.boons[slot].id)
+		if b and b.has("god"):
+			var stacks := 2 if slot=="special" else 1
+			e.apply_status(b.god, stacks)
+	# Cinderdash: dash-strike scorch handled via attack kind when hephaestus
+	if kind == "attack" and Game.status_on("hephaestus") and _has_boon("attack","H1"):
+		e.apply_status("hephaestus", 1)
+
+func _dash_strike_statuses(e) -> void:
+	if Game.status_on("hephaestus") and _has_boon("dash","H4"):
+		e.apply_status("hephaestus", 2)
+
+func _is_behind(e, origin: Vector3) -> bool:
+	if not e.has_method("facing_dir"): return false
+	var ef: Vector3 = e.facing_dir()
+	var to: Vector3 = (e.global_position - origin).normalized()
+	return ef.dot(to) > 0.3
+
+func _has_boon(slot: String, id: String) -> bool:
+	return Game.boons.has(slot) and Game.boons[slot].id == id
+
+func _aoe_status(god: String, pos: Vector3, radius: float, stacks: int) -> void:
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.global_position.distance_to(pos) < radius:
+			e.apply_status(god, stacks)
+
+func _drop_bloom(pos: Vector3) -> void:
+	var m = preload("res://scripts/pickup.gd").new()
+	get_parent().add_child(m)
+	m.setup("bloom", pos)
+
+func _spawn_decoy(pos: Vector3) -> void:
+	var d := MeshInstance3D.new()
+	var sm := SphereMesh.new(); sm.radius=0.3; sm.height=0.6
+	d.mesh = sm
+	d.material_override = Clay.mat(Color(0.3,0.25,0.4), 0.8, false)
+	d.position = pos
+	d.add_to_group("decoy")
+	get_parent().add_child(d)
+	get_tree().create_timer(2.0).timeout.connect(func():
+		if is_instance_valid(d): d.queue_free())
+
+# ---------- shards reclaim ----------
+func note_shard_dropped(pos: Vector3) -> void:
+	shards_out.append(pos)
+
+func _reclaim_nearest() -> void:
+	for sh in get_tree().get_nodes_in_group("shard_drop"):
+		if is_instance_valid(sh) and sh.global_position.distance_to(global_position) < 2.5:
+			sh.reclaim()
+
+func _physics_reclaim() -> void:
+	for sh in get_tree().get_nodes_in_group("shard_drop"):
+		if is_instance_valid(sh) and sh.global_position.distance_to(global_position) < 1.0:
+			sh.reclaim()
+
+# ---------- damage in ----------
+func hurt(dmg: float, from: Vector3) -> void:
+	if invuln > 0.0 or not alive: return
+	# Shadeborn evasion passive (Nyx N7) if standing still
+	if _has_passive("N7") and velocity.length() < 0.3 and randf() < 0.4:
+		return
+	var dead := Game.hurt(dmg)
+	invuln = 0.5
+	_flash_white()
+	Juice.shake(0.08, 0.18)
+	Audio.play("hurt")
+	if dead:
+		_die()
+
+func _has_passive(id: String) -> bool:
+	for p in Game.passives:
+		if p.id == id: return true
+	return false
+
+func _die() -> void:
+	alive = false
+	velocity = Vector3.ZERO
+	get_tree().call_group("run", "on_player_death")
+
+func _flash_white() -> void:
+	if not model: return
+	_set_flash(model, 1.0)
+	get_tree().create_timer(0.08).timeout.connect(func(): if is_instance_valid(model): _set_flash(model, 0.0))
+
+func _set_flash(n: Node, v: float) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D and c.material_override is StandardMaterial3D:
+			var m: StandardMaterial3D = c.material_override
+			m.emission_enabled = v > 0.5
+			m.emission = Color(1,1,1)
+			m.emission_energy_multiplier = 2.0 * v
+		_set_flash(c, v)
+
+func _swing_fx(r: float) -> void:
+	if not _swing: return
+	_swing.visible = true
+	_swing.scale = Vector3(r/1.8, 1, r/1.8)
+	_swing.rotation.y = atan2(face.x, face.z)
+	get_tree().create_timer(0.09).timeout.connect(func(): if is_instance_valid(_swing): _swing.visible = false)
+
+func _process(_d: float) -> void:
+	_physics_reclaim()
+
+func refund_dash() -> void:
+	# called by enemy.gd on kill (Shadeborn / N6) — ready one dash charge again
+	for i in dash_cd.size():
+		if dash_cd[i] > 0.0:
+			dash_cd[i] = 0.0
+			return

@@ -1,0 +1,123 @@
+extends Node3D
+## Main — screen manager, fixed ~50° follow camera, kiln environment + drifting embers,
+## pause input. In group "main". Owns the UI layer and swaps the hub/run worlds.
+
+const CAM_PITCH := -50.0
+const CAM_OFF := Vector3(0, 12.3, 10.3)
+const CAM_LERP := 8.0
+
+var cam: Camera3D
+var ui
+var world: Node3D
+var hub = null
+var run = null
+var focus: Node3D = null
+var screen := "title"
+
+func _ready() -> void:
+	add_to_group("main")
+	_build_env()
+	_build_camera()
+	_build_embers()
+	world = Node3D.new(); world.name = "World"; add_child(world)
+	ui = preload("res://scripts/ui.gd").new()
+	add_child(ui)
+	if _is_headless_test():
+		return   # the test harness drives the flow itself
+	ui.show_title(self)
+	screen = "title"
+
+func _is_headless_test() -> bool:
+	return "--test" in OS.get_cmdline_user_args() or "--test" in OS.get_cmdline_args()
+
+# ---------------- environment ----------------
+func _build_env() -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.06, 0.035, 0.03)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.32, 0.2)
+	env.ambient_light_energy = 0.7
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.35, 0.15, 0.08)
+	env.fog_density = 0.015
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color(1.0, 0.7, 0.45)
+	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-55, -40, 0)
+	sun.shadow_enabled = true
+	add_child(sun)
+
+func _build_camera() -> void:
+	cam = Camera3D.new()
+	cam.rotation_degrees = Vector3(CAM_PITCH, 0, 0)
+	cam.position = CAM_OFF
+	cam.fov = 48
+	add_child(cam)
+	cam.current = true
+
+func _build_embers() -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 60
+	p.lifetime = 6.0
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(12, 0.5, 12)
+	p.direction = Vector3(0, 1, 0)
+	p.gravity = Vector3(0, 0.6, 0)
+	p.initial_velocity_min = 0.3; p.initial_velocity_max = 1.2
+	p.scale_amount_min = 0.03; p.scale_amount_max = 0.09
+	p.color = Color(1.0, 0.55, 0.2)
+	p.position = Vector3(0, 0.5, 0)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true; m.emission = Color(1.0,0.5,0.15); m.emission_energy_multiplier = 3.0
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0,0.55,0.2,0.8)
+	var mesh := QuadMesh.new(); mesh.size = Vector2(0.12,0.12)
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mesh.material = m
+	p.mesh = mesh
+	add_child(p)
+	p.emitting = true
+
+func _process(dt: float) -> void:
+	if focus and is_instance_valid(focus):
+		var want := focus.global_position + CAM_OFF
+		cam.global_position = cam.global_position.lerp(want, clamp(dt*CAM_LERP, 0, 1))
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("pause") and screen in ["hub","run"]:
+		ui.toggle_pause()
+
+# ---------------- screens ----------------
+func _clear_world() -> void:
+	for c in world.get_children():
+		c.queue_free()
+	hub = null; run = null; focus = null
+
+func show_title() -> void:
+	_clear_world(); screen = "title"; ui.show_title(self)
+
+func show_hub() -> void:
+	_clear_world()
+	screen = "hub"
+	hub = preload("res://scripts/hub.gd").new()
+	world.add_child(hub)
+	hub.enter(ui)
+	hub.start_run_requested.connect(start_run)
+	focus = hub.player
+
+func start_run() -> void:
+	_clear_world()
+	screen = "run"
+	run = preload("res://scripts/run.gd").new()
+	world.add_child(run)
+	run.begin(run, ui)   # run builds rooms as its own children
+	focus = run.player
+
+func _on_back_to_hub() -> void:
+	show_hub()

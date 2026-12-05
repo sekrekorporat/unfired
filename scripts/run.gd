@@ -1,0 +1,394 @@
+extends Node3D
+## RunController — one descent through the Kiln-Under. Builds rooms, spawns telegraphed
+## enemies, locks rooms until cleared, shows door previews (power-now vs meta-currency),
+## runs shop/heal/Fate-gate/boss, then the surface choice + ending. In group "run".
+
+signal state_changed(label)
+
+const ROOM := 18.0
+
+var ui                      # set by main (the UI layer)
+var player: Player
+var stops := []             # list of {type, enemies?}
+var idx := -1
+var world: Node3D
+var active_enemies := 0
+var awaiting := ""          # "", "doors", "boons", "shop", "surface"
+var pending_doors := []
+var pending_boons := []
+var curse_left := 0
+var boss: Kilnwarden = null
+var _room_nodes := []
+var finished := false
+var fav_at_start := ""
+
+func _ready() -> void:
+	add_to_group("run")
+
+func begin(the_world: Node3D, the_ui) -> void:
+	world = the_world
+	ui = the_ui
+	Game.new_run()
+	Audio.music("run")
+	_build_plan()
+	_spawn_player()
+	idx = -1
+	_next_stop()
+
+func _build_plan() -> void:
+	# 8-10 rooms: combats + 1 elite + 1 shop + 1 heal + 1 fate-gate + boss.
+	stops = [
+		{"type":"combat","enemies":["lunger","lunger","lobber"]},
+		{"type":"combat","enemies":["lunger","brute","lobber"]},
+		{"type":"shop"},
+		{"type":"combat","enemies":["lobber","lobber","exploder","lunger"]},
+		{"type":"elite"},
+		{"type":"heal"},
+		{"type":"fate"},
+		{"type":"combat","enemies":["brute","exploder","lunger","lobber"]},
+		{"type":"boss"},
+	]
+
+func _spawn_player() -> void:
+	player = preload("res://scripts/player.gd").new()
+	world.add_child(player)
+	player.global_position = Vector3(0, 0, 6)
+
+func _next_stop() -> void:
+	idx += 1
+	if idx >= stops.size():
+		return
+	if curse_left > 0:
+		curse_left -= 1
+	_clear_room()
+	var s = stops[idx]
+	_build_room(s.type)
+	match s.type:
+		"combat": _start_combat(s.enemies)
+		"elite": _start_combat(["elite"])
+		"shop": _open_shop()
+		"heal": _open_heal()
+		"fate": _open_fate()
+		"boss": _start_boss()
+	emit_signal("state_changed", "%s (room %d/%d)" % [s.type, idx+1, stops.size()])
+	if ui: ui.set_room_label("Room %d/%d — %s" % [idx+1, stops.size(), String(s.type).capitalize()])
+
+# ---------- room geometry ----------
+func _clear_room() -> void:
+	for n in _room_nodes:
+		if is_instance_valid(n): n.queue_free()
+	_room_nodes.clear()
+	for grp in ["enemy","shard_drop","pickup","decoy"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			if is_instance_valid(n): n.queue_free()
+
+func _build_room(type: String) -> void:
+	var floor := Clay.room_floor(ROOM)
+	world.add_child(floor); _room_nodes.append(floor)
+	var h := ROOM * 0.5
+	for seg in [
+		[Vector3(0,0,-h), 0.0], [Vector3(0,0,h), 0.0],
+		[Vector3(-h,0,0), PI/2], [Vector3(h,0,0), PI/2]]:
+		var w := Clay.wall_seg(ROOM, seg[0], seg[1])
+		world.add_child(w); _room_nodes.append(w)
+	# kiln glow prop in boss/heat rooms
+	if type == "boss":
+		var kiln := OmniLight3D.new()
+		kiln.light_color = Color(1.0, 0.5, 0.2); kiln.light_energy = 3.0; kiln.omni_range = 22
+		kiln.position = Vector3(0, 4, -6)
+		world.add_child(kiln); _room_nodes.append(kiln)
+	if player:
+		player.global_position = Vector3(0, 0, h - 2.0)
+
+func _rand_pos() -> Vector3:
+	var h := ROOM * 0.5 - 2.0
+	return Vector3(randf_range(-h, h), 0, randf_range(-h, -1.0))
+
+# ---------- combat ----------
+func _start_combat(types: Array) -> void:
+	awaiting = ""
+	var extra := Game.enemies_extra
+	var list := types.duplicate()
+	for i in extra: list.append("lunger")
+	active_enemies = 0
+	for t in list:
+		var e := preload("res://scripts/enemy.gd").new()
+		e.configure(t)
+		# Fate curse: harder while active
+		if curse_left > 0:
+			e.dmg *= 1.3
+		world.add_child(e)
+		e.global_position = _rand_pos()
+		active_enemies += 1
+	if idx == stops.size()-1: pass
+	_watch_clear()
+	if types == ["elite"]:
+		_say("Ananke", "elite")
+
+func _watch_clear() -> void:
+	# poll every 0.3s for room clear
+	var t := get_tree().create_timer(0.3)
+	t.timeout.connect(_check_clear)
+
+func _check_clear() -> void:
+	if finished: return
+	var n := 0
+	for e in get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e): n += 1
+	if n <= 0 and awaiting == "" and idx < stops.size() and stops[idx].type in ["combat","elite"]:
+		_room_cleared()
+	else:
+		_watch_clear()
+
+func _room_cleared() -> void:
+	Game.rooms_cleared += 1
+	Save.bump("rooms_lifetime", 1)
+	Audio.play("clear")
+	_offer_doors()
+
+# ---------- door previews ----------
+func _offer_doors() -> void:
+	awaiting = "doors"
+	var pool := []
+	# power-now options
+	pool.append({"type":"boon","label":"Boon (a god's gift)"})
+	pool.append({"type":"heal","label":"Heal Fountain (+25 HP)"})
+	pool.append({"type":"maxhp","label":"+15 Max HP"})
+	pool.append({"type":"grog","label":"Grog (+1 boon level)"})
+	# meta-currency options
+	pool.append({"type":"shards","label":"Shards x15 (kept on death)"})
+	pool.append({"type":"embers","label":"Embers x5 (unlocks)"})
+	pool.shuffle()
+	var k := Game.boon_choices
+	k = clamp(k, 2, 3)
+	pending_doors = pool.slice(0, k)
+	if ui: ui.show_doors(pending_doors)
+
+func choose_door(i: int) -> void:
+	if awaiting != "doors": return
+	if i < 0 or i >= pending_doors.size(): i = 0
+	var d = pending_doors[i]
+	awaiting = ""
+	if ui: ui.hide_doors()
+	match d.type:
+		"boon": _offer_boons()
+		"heal": Game.heal(25); _advance()
+		"maxhp": Game.max_hp += 15; Game.hp += 15; Game.emit_signal("hp_changed", Game.hp, Game.max_hp); _advance()
+		"grog":
+			if Game.boons.size() > 0:
+				Game.grog(Game.boons.keys()[0])
+			_advance()
+		"shards": Game.add_shards(15); _advance()
+		"embers": Game.add_embers(5); _advance()
+		_: _advance()
+
+# ---------- boons ----------
+func _offer_boons() -> void:
+	awaiting = "boons"
+	var god_keys := Data.GODS.keys()
+	var g: String = god_keys[randi() % god_keys.size()]
+	var choices := Data.boons_of(g).filter(func(b): return not _owned(b.id))
+	choices.shuffle()
+	var k: int = min(3, choices.size())
+	# duo offer sometimes
+	pending_boons = []
+	for j in k:
+		var b = choices[j]
+		var rarity := _roll_rarity()
+		pending_boons.append({"boon":b, "rarity":rarity})
+	# god offer line
+	_say(Data.GODS[g].name, "offer")
+	if ui: ui.show_boons(pending_boons, Data.GODS[g].name)
+
+func _owned(id: String) -> bool:
+	for slot in Game.boons:
+		if Game.boons[slot].id == id: return true
+	for p in Game.passives:
+		if p.id == id: return true
+	return false
+
+func _roll_rarity() -> String:
+	var r := randf()
+	if Save.wheel_unlocked(8) and Save.wheel_side(8)=="a" and idx <= 1:
+		return "rare"
+	if r < 0.60: return "common"
+	elif r < 0.85: return "rare"
+	elif r < 0.96: return "epic"
+	return "heroic"
+
+func choose_boon(i: int) -> void:
+	if awaiting != "boons": return
+	if i < 0 or i >= pending_boons.size(): i = 0
+	var c = pending_boons[i]
+	Game.add_boon(c.boon, c.rarity, 1)
+	# duo notice
+	if Game.active_duos().size() > 0:
+		_say("Boreas", "duo")
+		var sc:Dictionary = Save.data.ledger_prog.get("duos_seen", {})
+		for d in Game.active_duos(): sc[d.id] = true
+		Save.data.ledger_prog["duos_seen"] = sc
+	awaiting = ""
+	if ui: ui.hide_boons()
+	_advance()
+
+# ---------- shop / heal / fate ----------
+func _open_shop() -> void:
+	awaiting = "shop"
+	_say("Charon", "shop")
+	var items := [
+		{"label":"Heal +30 HP", "cost":40, "act":"heal"},
+		{"label":"Random Boon", "cost":60, "act":"boon"},
+		{"label":"Second Firing (+1 life)", "cost":80, "act":"life"},
+	]
+	if ui: ui.show_shop(items, Game.obols)
+
+func shop_buy(i: int) -> void:
+	if awaiting != "shop": return
+	var items := [
+		{"label":"Heal +30 HP", "cost":40, "act":"heal"},
+		{"label":"Random Boon", "cost":60, "act":"boon"},
+		{"label":"Second Firing", "cost":80, "act":"life"},
+	]
+	if i >= 0 and i < items.size() and Game.obols >= items[i].cost:
+		Game.add_obols(-items[i].cost)
+		match items[i].act:
+			"heal": Game.heal(30)
+			"life": Game.second_firings += 1
+			"boon":
+				var g = Data.GODS.keys()[randi()%4]
+				var bs = Data.boons_of(g).filter(func(b): return not _owned(b.id))
+				if bs.size() > 0: Game.add_boon(bs[randi()%bs.size()], "rare", 1)
+		if ui: ui.show_shop(items, Game.obols)
+
+func shop_leave() -> void:
+	if awaiting != "shop": return
+	awaiting = ""
+	if ui: ui.hide_shop()
+	_advance()
+
+func _open_heal() -> void:
+	awaiting = ""
+	_say("Ananke", "heal")
+	Game.heal(Game.max_hp * 0.4)
+	_offer_continue()
+
+func _open_fate() -> void:
+	awaiting = "fate"
+	_say("Ananke", "fate_gate")
+	if ui: ui.show_fate(self)
+
+func decide_fate(accept: bool) -> void:
+	if awaiting != "fate": return
+	awaiting = ""
+	if accept:
+		Game.hurt(Game.max_hp * 0.2)
+		curse_left = 3
+		var g = Data.GODS.keys()[randi()%4]
+		var bs = Data.boons_of(g).filter(func(b): return not _owned(b.id))
+		if bs.size() > 0: Game.add_boon(bs[randi()%bs.size()], "epic", 1)
+	_advance()
+
+func _offer_continue() -> void:
+	awaiting = "doors"
+	pending_doors = [{"type":"continue","label":"Continue"}]
+	if ui: ui.show_doors(pending_doors)
+
+func take_continue() -> void:
+	awaiting = ""
+	if ui: ui.hide_doors()
+	_advance()
+
+# ---------- boss ----------
+func _start_boss() -> void:
+	awaiting = ""
+	Audio.music("boss")
+	boss = preload("res://scripts/kilnwarden.gd").new()
+	world.add_child(boss)
+	boss.global_position = Vector3(0, 0, -5)
+	boss.boss_defeated.connect(_on_boss_dead)
+	boss.boss_hp.connect(func(h, m): if ui: ui.set_boss_hp(h, m))
+
+func spawn_adds(n: int, at: Vector3) -> void:
+	for i in n:
+		var e := preload("res://scripts/enemy.gd").new()
+		e.configure("exploder")
+		world.add_child(e)
+		e.global_position = at + Vector3(randf_range(-3,3),0,randf_range(-3,3))
+
+func boss_line(cond: String) -> void:
+	_say("Kilnwarden", cond)
+
+func _on_boss_dead() -> void:
+	if ui: ui.set_boss_hp(0, 1)
+	_check_ledger_victory()
+	awaiting = "surface"
+	_say("Hades", "surface")
+	if ui: ui.show_surface(self)
+
+func surface_choice(choice: String) -> void:
+	if awaiting != "surface": return
+	awaiting = ""
+	_say("Hades", "ending_" + choice)
+	var e := Game.resolve_ending(choice)
+	Game.run_time = Game.run_time
+	Game.end_run(true)
+	finished = true
+	if ui: ui.show_ending(e, _run_stats(true))
+
+# ---------- death ----------
+func on_player_death() -> void:
+	if finished: return
+	finished = true
+	Audio.play("death")
+	Game.end_run(false)
+	if ui: ui.show_run_over(_cause_of_death(), _run_stats(false), self)
+
+func _cause_of_death() -> String:
+	# approximate: use last stop type
+	if idx >= 0 and idx < stops.size():
+		var t = stops[idx].type
+		if t == "boss": return "death_boss"
+		if t == "elite": return "death_brute"
+	return "death_lunger"
+
+func _run_stats(victory: bool) -> Dictionary:
+	return {
+		"victory": victory,
+		"rooms": Game.rooms_cleared,
+		"time": Game.run_time,
+		"shards": Game.run_shards,
+		"embers": Game.run_embers,
+		"fav": Game.favoured_god(),
+		"next_unlock": _next_unlock_hint(),
+	}
+
+func _next_unlock_hint() -> String:
+	for node in Data.WHEEL:
+		if not Save.wheel_unlocked(node.n):
+			return "Potter's Wheel node %d (%d Shards)" % [node.n, 40 + node.n*20]
+	return "all Wheel nodes unlocked"
+
+func _advance() -> void:
+	if finished: return
+	# clear old shard/pickups between rooms
+	_next_stop()
+
+# ---------- ledger ----------
+func _check_ledger_victory() -> void:
+	if Game.rooms_cleared >= 6: Save.data.ledger_done["L1"] = true
+	if not Game.healed_this_run: Save.data.ledger_done["L3"] = true
+	if Game.gods_count() == 1: Save.data.ledger_done["L6"] = true
+	if Game.gods_count() >= 4: Save.data.ledger_done["L7"] = true
+	if Game.run_time < 14*60: Save.data.ledger_done["L9"] = true
+	if Save.data.ledger_prog.get("L4_done", false): Save.data.ledger_done["L4"] = true
+	Save.save_game()
+
+# ---------- dialogue ----------
+func _say(who: String, cond: String) -> void:
+	var pool := Data.LINES.filter(func(l): return l.who == who and l.cond == cond and not Save.line_seen(l.text))
+	if pool.is_empty():
+		pool = Data.LINES.filter(func(l): return l.who == who and l.cond == cond)
+	if pool.is_empty(): return
+	var line = pool[randi() % pool.size()]
+	Save.mark_line(line.text)
+	if ui: ui.say(who, line.text)
