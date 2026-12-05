@@ -5,7 +5,9 @@ class_name Env
 ## broken columns, rubble, biome props), an exit gate, background silhouettes, biome
 ## lighting/fog and weather. Everything returned in an Array so the caller can free it.
 
-const BIOMES := {
+## Round 3 palette (every room one maroon hue: 02_combat mean RGB 75,28,26). Kept so round 4 is one swap away:
+## set USE_R3 = true to go back (spec A2.7).
+const BIOMES_R3 := {
 	"kiln":  {"name":"Kiln-Under", "floor":Color(0.32,0.27,0.29), "grout":Color(0.05,0.02,0.04), "glow":Color(1.0,0.40,0.12), "wall":Color(0.24,0.15,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.30,0.25,0.38), "sun":Color(1.0,0.74,0.58), "fog":Color(0.15,0.05,0.11), "weather":"embers", "glow_amt":0.55},
 	"ash":   {"name":"Ash Terraces", "floor":Color(0.34,0.33,0.28), "grout":Color(0.08,0.07,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.30,0.29,0.25), "trim":Color(0.50,0.58,0.30), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.42,0.40,0.32), "sun":Color(1.0,0.80,0.55), "fog":Color(0.30,0.20,0.12), "weather":"ash", "glow_amt":0.35},
 	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30},
@@ -13,6 +15,25 @@ const BIOMES := {
 	# round 3 P3 (palette: mean red of 01_hub <= 80; pass 1 measured 86): hub floor and ambient a little less red
 	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.26,0.22,0.22), "grout":Color(0.10,0.05,0.05), "glow":Color(1.0,0.72,0.35), "wall":Color(0.30,0.19,0.24), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.46,0.36,0.42), "sun":Color(1.0,0.78,0.55), "fog":Color(0.16,0.08,0.18), "weather":"motes", "glow_amt":0.15},
 }
+
+## Round 4 (spec A2, SHOULD 1; brief iter_04/visual/room_palette.jpg): cool desaturated slate floors and walls,
+## warm light kept only where it belongs (braziers with a narrower radius, kiln mouth, banners, trims, the abyss
+## rim). Extra keys (all optional, defaults = round 3): amb_e ambient energy, sun_e sun energy, fog_d fog density,
+## braz_r / braz_e brazier light range / energy, stone pillar + stand colour, plinth set-piece base colour.
+const BIOMES_R4 := {
+	"kiln":  {"name":"Kiln-Under", "floor":Color(0.25,0.31,0.35), "grout":Color(0.03,0.04,0.06), "glow":Color(1.0,0.40,0.12), "wall":Color(0.15,0.17,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.32,0.40,0.55), "sun":Color(1.0,0.88,0.78), "fog":Color(0.05,0.07,0.11), "weather":"embers", "glow_amt":0.55, "stone":Color(0.20,0.23,0.28), "plinth":Color(0.22,0.25,0.30), "braz_r":4.0},
+	"ash":   {"name":"Ash Terraces", "floor":Color(0.30,0.32,0.31), "grout":Color(0.06,0.06,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.24,0.25,0.25), "trim":Color(0.50,0.58,0.30), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.40,0.42,0.44), "sun":Color(1.0,0.86,0.70), "fog":Color(0.12,0.11,0.10), "weather":"ash", "glow_amt":0.35, "braz_r":4.0},
+	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30, "braz_r":4.0},
+	"heart": {"name":"Heart of the Kiln", "floor":Color(0.12,0.13,0.16), "grout":Color(0.02,0.02,0.03), "glow":Color(1.0,0.52,0.10), "wall":Color(0.13,0.11,0.12), "trim":Color(0.92,0.62,0.22), "abyss":Color(1.0,0.32,0.04), "amb":Color(0.30,0.27,0.34), "sun":Color(1.0,0.82,0.68), "fog":Color(0.09,0.05,0.04), "weather":"embers", "glow_amt":0.7, "stone":Color(0.16,0.15,0.17), "plinth":Color(0.17,0.16,0.18), "braz_r":4.5},
+	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.24,0.27,0.30), "grout":Color(0.05,0.05,0.07), "glow":Color(1.0,0.72,0.35), "wall":Color(0.17,0.17,0.22), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.36,0.40,0.52), "sun":Color(1.0,0.86,0.72), "fog":Color(0.06,0.06,0.10), "weather":"motes", "glow_amt":0.15, "stone":Color(0.21,0.22,0.26), "plinth":Color(0.22,0.23,0.27), "braz_r":4.0},
+}
+const USE_R3 := false
+const BIOMES := BIOMES_R3 if USE_R3 else BIOMES_R4
+## tools/tests can try a palette without editing the consts (tests/palette_probe.gd): biome name -> dictionary
+static var palette_override := {}
+static func pal(biome: String) -> Dictionary:
+	if palette_override.has(biome): return palette_override[biome]
+	return BIOMES.get(biome, BIOMES["kiln"])
 
 static func biome_for(idx: int, type: String) -> String:
 	if type == "boss": return "heart"
@@ -128,7 +149,7 @@ void fragment() {
 
 # ------------------------------------------------------------------------------------------
 static func build(parent: Node3D, type: String, biome: String, size: float, seed_v: int = 0) -> Array:
-	var B: Dictionary = BIOMES.get(biome, BIOMES["kiln"])
+	var B: Dictionary = pal(biome)
 	var nodes: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(seed_v) + type + biome)
@@ -168,7 +189,9 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	var wall_m := Clay.mat(B.wall, 0.35, true, 0.03)
 	var wall_dark := Clay.mat(B.wall * 0.6, 0.3, true, 0.03)
 	var trim_m := Clay.mat(B.trim, 0.6, true, 0.02)
-	var stone_m := Clay.mat(B.wall.lerp(Color(0.5, 0.45, 0.4), 0.3), 0.4, true, 0.025)
+	var stone_m := Clay.mat(B.get("stone", B.wall.lerp(Color(0.5, 0.45, 0.4), 0.3)), 0.4, true, 0.025)
+	# round 4 (A2.5): the big set-piece plinths were bright trim orange and out-shouted the figures
+	var plinth_m := Clay.mat(B.plinth, 0.4, true, 0.02) if B.has("plinth") else trim_m
 
 	# --- back walls (north z=-h, west x=-h): colonnade ---
 	for side in ["n", "w"]:
@@ -231,7 +254,7 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 		if type == "hub": spots = [Vector3(-h * 0.62, 0, -h * 0.55), Vector3(h * 0.62, 0, h * 0.62)]
 		for sp in spots:
 			var piece := Node3D.new()
-			piece.add_child(Clay._mi(Clay._box(Vector3(2.2, 0.35, 2.2)), trim_m, Vector3(0, 0.17, 0)))
+			piece.add_child(Clay._mi(Clay._box(Vector3(2.2, 0.35, 2.2)), plinth_m, Vector3(0, 0.17, 0)))
 			piece.add_child(Clay._mi(Clay._box(Vector3(1.8, 0.5, 1.8)), stone_m, Vector3(0, 0.6, 0)))
 			var col := _column(stone_m, trim_m, 3.4, rng.randf() < 0.5, rng, 0.5); col.position.y = 0.85
 			piece.add_child(col)
@@ -378,7 +401,7 @@ static func _brazier(B: Dictionary, m: Material, trim: Material) -> Node3D:
 	f.position = Vector3(0, 1.3, 0)
 	n.add_child(f)
 	var l := OmniLight3D.new()
-	l.light_color = B.glow; l.light_energy = 1.1; l.omni_range = 5.5
+	l.light_color = B.glow; l.light_energy = float(B.get("braz_e", 1.1)); l.omni_range = float(B.get("braz_r", 5.5))   # round 4: narrower warm pools
 	l.position = Vector3(0, 1.8, 0)
 	n.add_child(l)
 	return n

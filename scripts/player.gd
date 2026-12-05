@@ -35,6 +35,7 @@ var model: Node3D
 var _swing: MeshInstance3D
 
 func _ready() -> void:
+	add_child(FX.blob_shadow(0.95))   # round 4 (A2.4): ground shadow, about 1.2x the hero's width
 	add_to_group("player")
 	dash_charges = Game.dash_charges
 	model = Clay.figure("player")

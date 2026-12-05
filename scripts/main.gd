@@ -30,10 +30,11 @@ func apply_biome(b: Dictionary) -> void:
 	if _env == null: return
 	_env.background_color = b.fog * 0.15
 	_env.ambient_light_color = b.amb
-	_env.ambient_light_energy = 0.5
+	_env.ambient_light_energy = float(b.get("amb_e", 0.5))
 	_env.fog_light_color = b.fog
-	_env.fog_density = 0.005
+	_env.fog_density = float(b.get("fog_d", 0.005))
 	_sun.light_color = b.sun
+	_sun.light_energy = float(b.get("sun_e", 0.95))
 
 func _ready() -> void:
 	add_to_group("main")

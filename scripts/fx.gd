@@ -132,24 +132,40 @@ static func flame(c := Color(1.0, 0.5, 0.15), size := 1.0) -> CPUParticles3D:
 	return p
 
 ## Pulsing additive telegraph material (attack warnings on the floor).
-static func tele_mat(c := Color(1.0, 0.25, 0.1)) -> ShaderMaterial:
+## Round 4 (spec A2.6): optional pale rim (#ffe9b0) along the shape's edge so the boss's telegraph reads against an
+## orange boss: shape 1 = box / prism footprint (half = half-extents x, z in metres), shape 2 = disc (half.x =
+## radius). rim_w 0.14 m = 9.8 px across, 4.9 px on edges that run away from the camera (>= 4 px).
+static func tele_mat(c := Color(1.0, 0.25, 0.1), shape := 0, half := Vector2.ONE, rim_w := 0.14) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
 uniform vec4 col : source_color = vec4(1.0, 0.25, 0.1, 1.0);
+uniform vec4 rim_col : source_color = vec4(1.0, 0.914, 0.69, 1.0);
+uniform int shape = 0;
+uniform vec2 half_ext = vec2(1.0, 1.0);
+uniform float rim_w = 0.14;
 varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+varying vec2 lp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; lp = VERTEX.xz; }
 void fragment() {
 	float pulse = 0.5 + 0.5 * sin(TIME * 14.0);
 	float stripe = step(0.5, fract((wp.x + wp.z) * 1.6 - TIME * 2.5));
-	ALBEDO = col.rgb * (0.20 + 0.30 * stripe) * (0.75 + 0.45 * pulse);
+	vec3 c = col.rgb * (0.20 + 0.30 * stripe) * (0.75 + 0.45 * pulse);
+	float d = 1e3;
+	if (shape == 1) d = min(half_ext.x - abs(lp.x), half_ext.y - abs(lp.y));
+	else if (shape == 2) d = half_ext.x - length(lp);
+	if (shape > 0 && d < rim_w) c = rim_col.rgb * 0.85;
+	ALBEDO = c;
 	ALPHA = 1.0;
 }
 """
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("col", c)
+	m.set_shader_parameter("shape", shape)
+	m.set_shader_parameter("half_ext", half)
+	m.set_shader_parameter("rim_w", rim_w)
 	return m
 
 ## Round 4 (spec A1.4): hit spark: a 4-point star with diagonal glints, drawn over everything, billboarded.
@@ -203,3 +219,35 @@ void fragment() {
 	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 1.0, 0.08)
 	tw.tween_method(func(v: float): m.set_shader_parameter("fade", v), 1.0, 0.0, 0.05)
 	tw.tween_callback(mi.queue_free).set_delay(0.01)
+
+## Round 4 (spec A2.4): flat dark blob shadow under a figure: an ellipse on the floor (the camera's 30-degree pitch
+## squashes the disc to about 2:1), `width` metres across (about 1.2x the figure), core `dark` (0.40-0.55 darker
+## than the floor under it), soft edge, y +0.02 so it never z-fights the floor. A child of the figure's body, so
+## it follows it; portraits draw the rig alone and never get one.
+static var _blob_tex: GradientTexture2D
+static func blob_shadow(width: float, dark := 0.5) -> MeshInstance3D:
+	if _blob_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0, 1)); g.set_color(1, Color(0, 0, 0, 0))
+		g.add_point(0.62, Color(0, 0, 0, 0.92))
+		_blob_tex = GradientTexture2D.new(); _blob_tex.gradient = g
+		_blob_tex.fill = GradientTexture2D.FILL_RADIAL
+		_blob_tex.fill_from = Vector2(0.5, 0.5); _blob_tex.fill_to = Vector2(1.0, 0.5)
+		_blob_tex.width = 64; _blob_tex.height = 64
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new(); pm.size = Vector2(width, width)
+	mi.mesh = pm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = _blob_tex
+	m.albedo_color = Color(0.02, 0.02, 0.04, dark)
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.disable_receive_shadows = true
+	m.render_priority = -1
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(0, 0.02, 0)
+	mi.name = "BlobShadow"
+	mi.add_to_group("blob_shadow")
+	return mi

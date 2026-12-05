@@ -58,6 +58,8 @@ func _ready() -> void:
 	if kind == "elite": add_to_group("elite")
 	model = Clay.figure(kind)
 	add_child(model)
+	# round 4 (A2.4): ground shadow about 1.2x the figure's width
+	add_child(FX.blob_shadow({"lunger": 1.15, "lobber": 1.25, "brute": 1.7, "exploder": 1.0, "elite": 2.0}.get(kind, 1.2)))
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.radius = 0.4; cap.height = 1.4
 	col.shape = cap; col.position.y = 0.7

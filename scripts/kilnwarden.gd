@@ -27,6 +27,7 @@ func _ready() -> void:
 	hp = maxhp
 	model = Clay.figure("boss")
 	add_child(model)
+	add_child(FX.blob_shadow(2.9, 0.55))   # round 4 (A2.4): ground shadow about 1.2x the Kilnwarden's width
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.radius = 1.4; cap.height = 3.0
 	col.shape = cap; col.position.y = 1.6
@@ -151,22 +152,25 @@ func _die() -> void:
 	tw.tween_callback(queue_free)
 
 # ---- telegraphs ----
-func _mk_tele(c: Color) -> Material:
-	return FX.tele_mat(c)
+# round 4 (A2.6): the boss's telegraphs get a pale rim and a deep crimson fill (the orange fill vanished under the
+# orange Kilnwarden: boss dE vs telegraph fill >= 30)
+const TELE_FILL := Color(0.85, 0.10, 0.22)
+func _mk_tele(_c: Color, shape := 0, half := Vector2.ONE) -> Material:
+	return FX.tele_mat(TELE_FILL, shape, half)
 func _tele_cone(reach: float, _deg: int) -> void:
 	var pm := PrismMesh.new(); pm.size = Vector3(4.0, 0.05, reach)
-	_tele.mesh = pm; _tele.material_override = _mk_tele(Color(1,0.3,0.1))
+	_tele.mesh = pm; _tele.material_override = _mk_tele(Color(1,0.3,0.1), 1, Vector2(2.0, reach * 0.5))
 	_tele.position = (player.global_position-global_position).normalized()*reach*0.5 + Vector3(0,0.06,0)
 	_tele.rotation.y = model.rotation.y
 	_tele.visible = true
 func _tele_ring(r: float) -> void:
 	var cy := CylinderMesh.new(); cy.top_radius=r; cy.bottom_radius=r; cy.height=0.05
-	_tele.mesh = cy; _tele.material_override = _mk_tele(Color(1,0.5,0.1))
+	_tele.mesh = cy; _tele.material_override = _mk_tele(Color(1,0.5,0.1), 2, Vector2(r, r))
 	_tele.position = Vector3(0,0.06,0); _tele.rotation.y = 0
 	_tele.visible = true
 func _tele_line() -> void:
 	var bm := BoxMesh.new(); bm.size = Vector3(1.2, 0.05, 12.0)
-	_tele.mesh = bm; _tele.material_override = _mk_tele(Color(1,0.2,0.1))
+	_tele.mesh = bm; _tele.material_override = _mk_tele(Color(1,0.2,0.1), 1, Vector2(0.6, 6.0))
 	var d: Vector3 = (player.global_position-global_position); d.y=0
 	_tele.position = d.normalized()*6.0 + Vector3(0,0.06,0)
 	_tele.rotation.y = atan2(d.x, d.z)
