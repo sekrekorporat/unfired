@@ -4,7 +4,7 @@ extends Node
 ##   godot --headless --path . res://tools/pose_probe.tscn -- --out /tmp/poses.json
 const KINDS := {"ananke":"ananke", "boreas":"boreas", "hephaestus":"hephaestus", "demeter":"demeter",
 	"nyx":"nyx", "charon":"charon", "hades":"hades", "player":"player"}
-const J := ["pelvis","spine_02","spine_03","neck_01","Head","upperarm_l","lowerarm_l","hand_l","middle_01_l","upperarm_r","lowerarm_r","hand_r","middle_01_r","thigh_l","calf_l","foot_l","thigh_r","calf_r","foot_r"]
+const J := ["middle_04_leaf_l","middle_04_leaf_r","pelvis","spine_02","spine_03","neck_01","Head","upperarm_l","lowerarm_l","hand_l","middle_01_l","upperarm_r","lowerarm_r","hand_r","middle_01_r","thigh_l","calf_l","foot_l","thigh_r","calf_r","foot_r"]
 
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()

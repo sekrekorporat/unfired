@@ -27,6 +27,11 @@ var prop: Node3D                # held prop (child of a holder under the hand_r 
 var prop_dir := Vector3.ZERO    # figure-space direction of the prop's +Y
 var prop_grip := 0.0            # metres from the prop's centre to the hand, along prop_dir
 var _prop_scale := Vector3.ONE
+## round 3: hands ("l"/"r") whose fingers go back toward the rest pose (an open hand); the clips close
+## them into fists, which read wrong on a giving or open-palmed pose (Nyx's talk, every offer)
+var open_hands: Array = []
+const FINGERS := ["thumb_01", "thumb_02", "thumb_03", "index_01", "index_02", "index_03", "middle_01", "middle_02",
+	"middle_03", "ring_01", "ring_02", "ring_03", "pinky_01", "pinky_02", "pinky_03"]
 
 func _process(dt: float) -> void:
 	phase += dt
@@ -58,6 +63,12 @@ func _process_modification() -> void:
 			if c >= 0: _aim(sk, i, c, to_sk * (aims[b] as Vector3))
 		if sw.has(b):
 			for t in sw[b]: _turn(sk, i, to_sk * (t[0] as Vector3), t[1])
+	for sd in open_hands:
+		for f in FINGERS:
+			var fi := sk.find_bone("%s_%s" % [f, sd])
+			if fi < 0: continue
+			var rest: Quaternion = sk.get_bone_rest(fi).basis.get_rotation_quaternion()
+			sk.set_bone_pose_rotation(fi, sk.get_bone_pose_rotation(fi).slerp(rest, 0.8))
 	if prop != null and is_instance_valid(prop) and prop_dir != Vector3.ZERO:
 		_place_prop(sk)
 

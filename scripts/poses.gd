@@ -34,7 +34,7 @@ const LIB := {
 	},
 	"boreas": {
 		# restless, proud: wide stance, one arm flung out and up, the other fist on the hip, chest out
-		"talk": {"clip": "Spell_Simple_Idle", "t": 0.6,
+		"talk": {"clip": "Spell_Simple_Idle", "t": 0.6, "fist": ["l"],
 			"aim": {"upperarm_r": Vector3(-0.72, 0.35, 0.6), "lowerarm_r": Vector3(-0.55, 0.62, 0.55),
 				"upperarm_l": Vector3(0.62, -0.7, -0.3), "lowerarm_l": Vector3(-0.55, -0.35, 0.5)},
 			"turn": [["spine_03", X, -9.0], ["spine_02", Z, -5.0], ["Head", X, -10.0], ["Head", Y, 14.0]]},
@@ -139,7 +139,7 @@ const LIB := {
 	},
 	"player": {
 		# the clay child raising the god's orb overhead (the boon pickup moment of Hades)
-		"receive": {"clip": "Sword_Idle", "t": 0.3,
+		"receive": {"clip": "Sword_Idle", "t": 0.3, "fist": ["r"],   # the right hand keeps its grip (blade)
 			"aim": {"upperarm_l": Vector3(0.3, 0.92, 0.2), "lowerarm_l": Vector3(0.1, 1.0, 0.12), "hand_l": Vector3(0.05, 1.0, 0.0),
 				"upperarm_r": Vector3(-0.35, -0.9, 0.2), "lowerarm_r": Vector3(-0.15, -0.6, 0.78)},
 			"turn": [["spine_03", X, -8.0], ["Head", X, -18.0], ["Head", Y, 18.0]]},
@@ -175,6 +175,11 @@ static func apply(fig: Node3D, key: String, ctx := "talk", sway := 0.0) -> PoseM
 		sk.add_child(mod)
 	mod.fig = fig
 	mod.set_pose(p)
+	# open hands by default (left always, right unless it grips the prop); "fist": ["l"] keeps a fist
+	var fist: Array = p.get("fist", [])
+	mod.open_hands = []
+	if not "l" in fist: mod.open_hands.append("l")
+	if not "r" in fist and not p.has("prop"): mod.open_hands.append("r")
 	mod.sway = sway
 	mod.prop = null; mod.prop_dir = Vector3.ZERO
 	if p.has("prop"):
