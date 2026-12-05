@@ -7,7 +7,7 @@ extends CanvasLayer
 ## Alegreya Sans body, both OFL), slate panels with a double gold frame and corner studs,
 ## a slim health bar bottom-left, boon diamonds up the left edge, currencies bottom-right,
 ## full-height character portraits in conversations, and a boon screen with the god's
-## portrait, a title banner and three cards. Layout ideas only: no Supergiant art or text.
+## portrait, a title banner and three cards. Reference layout ideas only: no outside art or text.
 
 const WARM := Color(0.86, 0.47, 0.22)
 const BONE := Color(0.95, 0.91, 0.83)
@@ -81,6 +81,9 @@ var _last_line := {"who":"", "text":""}
 var _ebars: Control           # round 3 P3: enemy health bars (drawn over the 3D view)
 var _btn_w := 1030.0          # button / paragraph width of the open modal (narrower for a choice beside a portrait)
 var _room_tw: Tween
+var _modal_talk := false      # the open modal is a choice someone is asking you (their line stays up under it)
+var _reopening := false
+var _edge_cache := {}         # portrait texture -> rightmost opaque column (0..1)
 
 # ---------------------------------------------------------------- frame helpers
 ## Ornament drawn over a panel: inner hairline inset, corner studs (Hades-like double frame).
@@ -114,6 +117,7 @@ class Diamond extends Control:
 	var font: Font
 	var fsize := 22
 	var slot := ""     # round 3 P2c: when set, a drawn symbol (72x72, frame gold) replaces the letter
+	var sym_s := 36.0  # half the symbol box (36 on the cards; round 4 M2.2: 23 in the HUD column = ~44 px symbols)
 	const ICON_GOLD := Color(0.86, 0.68, 0.36)
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -127,7 +131,7 @@ class Diamond extends Control:
 		pts.append(pts[0])
 		draw_polyline(pts, ICON_GOLD, 2.0, true)
 		if slot != "":
-			_symbol(c, 36.0)
+			_symbol(c, sym_s)
 			return
 		if font and glyph != "":
 			var ts := font.get_string_size(glyph, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize)
@@ -270,11 +274,36 @@ func _bar(w: float, h: float, fill: Color, top: Color) -> ProgressBar:
 	var f := StyleBoxFlat.new(); f.bg_color = fill
 	f.border_color = top; f.border_width_top = 2
 	b.add_theme_stylebox_override("fill", f)
-	var bg := StyleBoxFlat.new(); bg.bg_color = Color(0.05, 0.03, 0.03, 0.92)
-	bg.border_color = Color(0.0, 0.0, 0.0, 0.95); bg.set_border_width_all(2)
-	bg.expand_margin_left = 2; bg.expand_margin_right = 2; bg.expand_margin_top = 2; bg.expand_margin_bottom = 2
-	b.add_theme_stylebox_override("background", bg)
+	b.add_theme_stylebox_override("background", _bar_bg(Color(0.05, 0.03, 0.03, 0.92)))
+	var cap := BarCaps.new(); cap.name = "Caps"
+	b.add_child(cap)
 	return b
+
+## Round 4 M2.3: bar track with a 3 px gold frame drawn just outside the bar (the fill is never covered).
+const BAR_FRAME := Color(0.839, 0.667, 0.353)   # #d6aa5a
+func _bar_bg(track: Color) -> StyleBoxFlat:
+	var bg := StyleBoxFlat.new(); bg.bg_color = track
+	bg.border_color = BAR_FRAME; bg.set_border_width_all(3)
+	bg.expand_margin_left = 3; bg.expand_margin_right = 3; bg.expand_margin_top = 3; bg.expand_margin_bottom = 3
+	return bg
+
+## End caps on a bar: a gold diamond stud with a dark heart at each end, over the frame.
+class BarCaps extends Control:
+	func _ready() -> void:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		resized.connect(queue_redraw)
+	func _draw() -> void:
+		var hh := size.y * 0.5 + 7.0
+		var w := hh * 0.62
+		for x in [-3.0, size.x + 3.0]:
+			var c := Vector2(x, size.y * 0.5)
+			var pts := PackedVector2Array([c + Vector2(0, -hh), c + Vector2(w, 0), c + Vector2(0, hh), c + Vector2(-w, 0)])
+			draw_colored_polygon(pts, Color(0.839, 0.667, 0.353))
+			var o := pts.duplicate(); o.append(pts[0])
+			draw_polyline(o, Color(0.05, 0.03, 0.02, 0.9), 1.5, true)
+			var hi := hh * 0.38; var wi := w * 0.38
+			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -hi), c + Vector2(wi, 0), c + Vector2(0, hi), c + Vector2(-wi, 0)]), Color(0.18, 0.09, 0.05))
 
 func _build_hud() -> void:
 	var root := Control.new()
@@ -294,9 +323,7 @@ func _build_hud() -> void:
 	pl.custom_minimum_size = Vector2(104, 0)
 	prow.add_child(pl)
 	plea_bar = _bar(290, 14, GOLD, GOLD_HI)
-	var pbg := StyleBoxFlat.new(); pbg.bg_color = Color(0.30, 0.22, 0.12, 0.95)   # visible empty track
-	pbg.border_color = Color(GOLD, 0.8); pbg.set_border_width_all(1)
-	plea_bar.add_theme_stylebox_override("background", pbg)
+	plea_bar.add_theme_stylebox_override("background", _bar_bg(Color(0.30, 0.22, 0.12, 0.95)))   # visible empty track
 	plea_bar.min_value = 0; plea_bar.max_value = 100; plea_bar.value = 0
 	prow.add_child(plea_bar)
 	var hrow := HBoxContainer.new(); hrow.add_theme_constant_override("separation", 16)
@@ -446,6 +473,8 @@ func _build_dialogue(root: Control) -> void:
 	dlg_next.polygon = PackedVector2Array([Vector2(0, 0), Vector2(20, 12), Vector2(0, 24)])
 	dlg_next.color = Color(0.55, 0.30, 0.12)
 	dlg_box.add_child(dlg_next)
+	# round 4 M2.4: the arrow belongs to the card: hidden whenever the card is hidden (fate / surface / shop)
+	box.visibility_changed.connect(func(): dlg_next.visible = box.visible)
 	var nt := dlg_next.create_tween().set_loops()
 	nt.tween_property(dlg_next, "modulate:a", 0.35, 0.6)
 	nt.tween_property(dlg_next, "modulate:a", 1.0, 0.6)
@@ -522,21 +551,22 @@ func _on_boons() -> void:
 		var col: Color = Data.GODS[god].tint if Data.GODS.has(god) else GOLD
 		var nm: String = String(bd.get("name", String(b.id).capitalize()))
 		parts.append("%s: %s" % [slot.capitalize(), nm])
-		_boon_row(col, SLOT_GLYPH.get(slot, "?"), nm)
+		_boon_row(col, String(slot), nm)
 	for p in Game.passives:   # show the boon's real name + god colour (iter-01 eval: rows read "D7" / "B8")
 		var pd: Dictionary = Data.boon_by_id(String(p.id))
 		var pg: String = String(pd.get("god", ""))
 		var pcol: Color = Data.GODS[pg].tint if Data.GODS.has(pg) else GOLD
 		var pn: String = String(pd.get("name", String(p.id).capitalize()))
 		parts.append(pn)
-		_boon_row(pcol, "+", pn)
+		_boon_row(pcol, "passive", pn)
 	boon_lbl.text = "   ·   ".join(parts)
 
-func _boon_row(col: Color, glyph: String, nm: String) -> void:
+## Round 4 M2.2: the same drawn symbol as the boon cards (about 44 px), no letters; a passive gets the star.
+func _boon_row(col: Color, slot: String, nm: String) -> void:
 	var row := HBoxContainer.new(); row.add_theme_constant_override("separation", 10)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var d := Diamond.new(); d.col = col; d.glyph = glyph; d.font = FONT_HEAD; d.fsize = 22
-	d.custom_minimum_size = Vector2(52, 52)
+	var d := Diamond.new(); d.col = col; d.slot = slot; d.sym_s = 23.0
+	d.custom_minimum_size = Vector2(58, 58)
 	row.add_child(d)
 	var l := _lbl(nm, FONT_BOLD, 24, Color(col.lightened(0.35)), 6)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -586,7 +616,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	var dur: float = clamp(2.5 + text.length() * 0.05, 4.0, 9.0)
 	if not is_inside_tree(): return
 	var t := get_tree().create_timer(dur)
-	t.timeout.connect(func(): if dlg_txt.text == text: hide_dialogue())
+	t.timeout.connect(func(): if dlg_txt.text == text and not _modal_talk: hide_dialogue())
 
 func hide_dialogue() -> void:
 	if dlg_box: dlg_box.visible = false
@@ -613,21 +643,31 @@ func _unhandled_input(e: InputEvent) -> void:
 
 # ---------------- modal helper ----------------
 func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContainer:
+	_reopening = true
 	_close_modal()
+	_reopening = false
 	_modal_name = name_id
-	# A choice someone is asking you (Fate, surface) sits above their conversation, Hades-style:
-	# light dim, panel high on screen so portrait + spoken line stay readable underneath.
-	var talking := dlg_box != null and dlg_box.visible and name_id in ["fate", "surface"]
+	# A choice someone is asking you (Fate, surface, Charon's shop) sits beside their conversation
+	# (reference layout): light dim, portrait + spoken line stay readable.
+	var talking := dlg_box != null and dlg_box.visible and name_id in ["fate", "surface", "shop"]
+	_modal_talk = talking
 	if name_id in ["ending", "runover"]:
 		hide_dialogue()
 	# round 3 P2c: no damage numbers left floating behind a menu
 	for d in get_tree().get_nodes_in_group("damage_number"): d.queue_free()
 	# round 3 P2d: a choice someone asks you sits RIGHT of their portrait (x >= 860) and carries their line
 	# itself, so the talk card is hidden while it is open (one layer, nothing overlaps the portrait)
+	# round 4 M2.5: >= 24 px between the portrait's rightmost opaque pixel and the panel frame
+	var px := 880.0
 	if talking:
 		width = 980.0
 		if dlg_card: dlg_card.visible = false
 		if dlg_plate: dlg_plate.visible = false
+		var edge := _opaque_right(dlg_portrait)
+		if edge + 28.0 > px:
+			px = minf(edge + 28.0, 1920.0 - 36.0 - 860.0)
+			width = minf(width, 1920.0 - 36.0 - px)
+			if edge + 28.0 > px and dlg_portrait: dlg_portrait.position.x -= edge + 28.0 - px
 	_btn_w = width - 70.0
 	# iter-01 eval MUST 1: one layer at a time — no HUD chrome or room title under any modal
 	_hud_chrome(false)
@@ -657,14 +697,32 @@ func _open_modal(title: String, name_id: String, width := 1100.0) -> VBoxContain
 		_para(v, String(_last_line.text), BONE, 27)
 	# centre on the 1920x1080 canvas once the content has a size
 	if talking:
-		pc.resized.connect(func(): pc.position = Vector2(880.0, clampf((1080.0 - pc.size.y) * 0.5, 60.0, 600.0)))
-		pc.position = Vector2(880.0, 300)
+		pc.resized.connect(func(): pc.position = Vector2(px, clampf((1080.0 - pc.size.y) * 0.5, 60.0, 600.0)))
+		pc.position = Vector2(px, 300)
 	else:
 		pc.resized.connect(func(): pc.position = (Vector2(1920, 1080) - pc.size) * 0.5)
 		pc.position = Vector2((1920 - width) * 0.5, 250)
 	return v
 
+## x of the rightmost (nearly) opaque pixel of a shown portrait, in screen space.
+func _opaque_right(tr: TextureRect) -> float:
+	if tr == null or tr.texture == null or not tr.visible: return 0.0
+	var tex := tr.texture
+	var f: float
+	if _edge_cache.has(tex):
+		f = _edge_cache[tex]
+	else:
+		var img := tex.get_image()
+		if img == null: return tr.position.x + tr.size.x
+		if img.is_compressed(): img.decompress()
+		var u := img.get_used_rect()   # any alpha > 0: errs on the safe (wider) side
+		f = float(u.end.x) / float(maxi(1, img.get_width())) if u.size.x > 0 else 0.0
+		_edge_cache[tex] = f
+	return tr.position.x + f * tr.size.x
+
 func _close_modal() -> void:
+	var was_talk := _modal_talk
+	_modal_talk = false
 	if modal and is_instance_valid(modal): modal.queue_free()
 	if _dim and is_instance_valid(_dim): _dim.queue_free()
 	modal = null
@@ -674,6 +732,9 @@ func _close_modal() -> void:
 	if dlg_plate: dlg_plate.visible = true
 	if hud_root: hud_root.visible = true
 	if room_lbl: room_lbl.visible = true
+	if was_talk and not _reopening:
+		hide_dialogue()   # the speaker's line belonged to the choice; a reply (if any) is said afresh
+		if dlg_portrait and dlg_portrait.texture: _place_portrait(dlg_portrait, dlg_portrait.texture, 430.0, 50.0, 1030.0)
 	if not (dlg_box and dlg_box.visible): _hud_chrome(true)
 
 func _btn(parent: Node, text: String, cb: Callable) -> Button:
@@ -877,7 +938,8 @@ func hide_boons() -> void:
 	if _modal_name == "boons": _close_modal()
 
 ## Round 3 (sean msg 37934, "boon receival"): after a pick, the clay child raises the god's orb for a
-## moment (portrait left, god-coloured glow, boon name banner), like Zagreus's boon pickup in Hades.
+## moment (portrait left, god-coloured glow, boon name banner), as in the reference layout.
+## Round 4 M2.1: while any enemy is alive this is only a small text toast top-right (no portrait).
 ## Not a modal: it never takes input and fades out on its own.
 var _receive_box: Control
 func show_receive(boon_name: String, god: String, rarity := "common") -> void:
@@ -892,6 +954,13 @@ func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_receive_box = root
 	hud_root.add_child(root)
+	var alive := 0
+	if is_inside_tree():
+		for e in get_tree().get_nodes_in_group("enemy"):
+			if is_instance_valid(e) and e.get("alive"): alive += 1
+	if alive > 0:
+		_receive_toast(root, boon_name, god, gcol, rarity)
+		return
 	var glow := TextureRect.new()
 	var gt := GradientTexture2D.new(); var g := Gradient.new()
 	g.set_color(0, Color(gcol, 0.45)); g.set_color(1, Color(gcol, 0.0))
@@ -906,7 +975,10 @@ func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 		var p := TextureRect.new(); p.texture = tex
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_place_portrait(p, tex, 330.0, 82.0, 996.0)
+		# round 4 M2.1: stands higher and fades out over its lower 200 px, so no opaque pixel reaches the
+		# HP / PLEA bars (y >= 960)
+		_place_portrait(p, tex, 330.0, 16.0, 940.0)
+		p.material = _fade_mat(200.0 / 940.0)
 		root.add_child(p)
 	var ban := PanelContainer.new()
 	var bs := _slate(0.95, GOLD_HI, 2, 16)
@@ -927,6 +999,45 @@ func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	tw.tween_interval(1.35)
 	tw.tween_property(root, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(root.queue_free)
+
+## Round 4 M2.1: a small text toast (480 x ~100 px, top-right, under nothing) for a boon taken mid-fight.
+func _receive_toast(root: Control, boon_name: String, god: String, gcol: Color, rarity: String) -> void:
+	var ban := PanelContainer.new()
+	var bs := _slate(0.94, GOLD_HI, 2, 12)
+	bs.bg_color = Color(gcol.darkened(0.74), 0.94)
+	bs.content_margin_left = 22; bs.content_margin_right = 22
+	bs.shadow_size = 6
+	_framed(ban, bs)
+	ban.position = Vector2(1420, 162)
+	ban.custom_minimum_size = Vector2(480, 0)
+	ban.name = "ReceiveToast"
+	root.add_child(ban)
+	var bv := VBoxContainer.new(); bv.add_theme_constant_override("separation", -2)
+	ban.add_child(bv)
+	var rname := String(Data.RARITY.get(rarity, {}).get("name", ""))
+	var gl := _lbl(("BOON OF %s" % god.to_upper()) + (("  ·  " + rname.to_upper()) if rname != "" else ""), FONT_SC, 24, gcol.lightened(0.4), 4)
+	gl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	gl.custom_minimum_size = Vector2(436, 0)
+	bv.add_child(gl)
+	var nl := _lbl(boon_name, FONT_HEAD, 36, Color(1, 0.95, 0.85), 6)
+	nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nl.custom_minimum_size = Vector2(436, 0)
+	bv.add_child(nl)
+	root.modulate.a = 0.0
+	var tw := root.create_tween()
+	tw.tween_property(root, "modulate:a", 1.0, 0.15)
+	tw.tween_interval(1.6)
+	tw.tween_property(root, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(root.queue_free)
+
+static var _fade_sh: Shader
+func _fade_mat(band: float) -> ShaderMaterial:
+	if _fade_sh == null:
+		_fade_sh = Shader.new()
+		_fade_sh.code = "shader_type canvas_item;\nuniform float band = 0.2;\nvoid fragment(){ vec4 c = texture(TEXTURE, UV); c.a *= 1.0 - smoothstep(1.0 - band, 1.0, UV.y); COLOR = c; }\n"
+	var m := ShaderMaterial.new(); m.shader = _fade_sh
+	m.set_shader_parameter("band", band)
+	return m
 
 func _focus_first(v: Node) -> void:
 	for c in v.get_children():

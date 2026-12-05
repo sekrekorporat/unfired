@@ -450,6 +450,19 @@ func _run() -> void:
 	_ok(run.player != null, "run has a player")
 	_ok(_enemies() > 0, "first combat room spawned enemies (%d)" % _enemies())
 	await _shot("02_combat")
+	# round 4 M2.1: a boon taken while enemies are alive shows only a small top-right toast (no portrait)
+	main.ui.show_receive("Test Boon", "Boreas", "rare")
+	await _wait(2)
+	var rb = main.ui._receive_box
+	var toast = rb.get_node_or_null("ReceiveToast") if rb and is_instance_valid(rb) else null
+	var trect: Rect2 = toast.get_global_rect() if toast else Rect2()
+	_ok(toast != null and trect.position.x >= 1340.0 and trect.position.y >= 140.0 and trect.end.y <= 300.0 and trect.size.x <= 520.0 and trect.size.y <= 120.0,
+		"receive during a fight is a top-right toast (%s)" % str(trect))
+	var has_tex := false
+	if rb and is_instance_valid(rb):
+		for c in rb.get_children(): if c is TextureRect: has_tex = true
+	_ok(not has_tex, "receive toast carries no portrait")
+	if rb and is_instance_valid(rb): rb.queue_free()
 	await _fight_shot(run)
 
 	# ---- room 1: scripted player input + clip ----
@@ -458,6 +471,8 @@ func _run() -> void:
 
 	# ---- drive the rest of the run to the boss ----
 	var boon_keys_done := false
+	var hud_shot_done := false
+	var shop_shot_done := false
 	var guard := 0
 	while run.idx < run.stops.size() - 1 and guard < 200:
 		guard += 1
@@ -478,6 +493,11 @@ func _run() -> void:
 			"boons":
 				run.choose_boon(0); await _wait(3)
 			"shop":
+				if not shop_shot_done:
+					shop_shot_done = true
+					await _wait(20)
+					await _shot("03s_shop")
+					_ok(main.ui._modal_talk, "shop uses the talking layout (panel beside Charon)")
 				if Game.obols >= 40: run.shop_buy(0)
 				run.shop_leave(); await _wait(3)
 			"fate":
@@ -490,6 +510,17 @@ func _run() -> void:
 				if run.idx < run.stops.size() and run.stops[run.idx].type == "boss":
 					break
 				if _enemies() > 0:
+					if not hud_shot_done and not Game.boons.is_empty():
+						hud_shot_done = true
+						await _wait(150)   # receive notice gone, enemies in
+						await _shot("02d_hud")
+						var letters := 0; var icons := 0
+						for row in main.ui.boon_col.get_children():
+							for c in row.get_children():
+								if c.get("slot") != null:
+									icons += 1
+									if String(c.slot) == "" or String(c.glyph) != "": letters += 1
+						_ok(icons > 0 and letters == 0, "HUD boon column: %d drawn icons, %d letter glyphs" % [icons, letters])
 					_kill_all()
 					await _wait(6)
 				else:
