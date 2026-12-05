@@ -351,6 +351,7 @@ func _dress_ananke() -> void:
 	var gold := Clay.mat(Color(0.92, 0.72, 0.32), 0.9)
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.32,-0.3), Vector2(0.46,-0.9), Vector2(0.5,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
 	attach("pelvis", _part(Clay._cyl(0.47, 0.5, 0.05, 20), gold), Vector3(0, -0.9, 0))
+	_leg_cloth(robe)   # round 3: knees poked through her skirt as skin patches
 	if not q_on: attach("Head", Clay.pot([Vector2(0.0,0.3), Vector2(0.1,0.29), Vector2(0.17,0.2), Vector2(0.19,0.0), Vector2(0.2,-0.2), Vector2(0.0,-0.2)], robe, Vector3(1.12, 1.08, 1.0)), Vector3(0, 0.0, -0.13))
 	_eyes(Color(1.0, 0.85, 0.45), 3.0)
 	attach("Head", _glow_part(Clay._cyl(0.2, 0.2, 0.015, 20), Color(1.0, 0.82, 0.4), 2.0), Vector3(0, 0.22, -0.04), Vector3(-75, 0, 0))
@@ -361,9 +362,17 @@ func _dress_ananke() -> void:
 
 ## v2.1: gods, Charon and Hades for conversation portraits (placeholder clay sculpts, all
 ## procedural; distinct colour + silhouette prop per speaker).
+func _leg_cloth(robe: Material) -> void:
+	for sd in ["l", "r"]:
+		attach("thigh_" + sd, _part(Clay._box(Vector3(0.19, 0.48, 0.19)), robe), Vector3(0, 0.22, 0))
+		attach("calf_" + sd, _part(Clay._box(Vector3(0.15, 0.44, 0.15)), robe), Vector3(0, 0.2, 0))
+
 func _robe(robe: Material, trim: Material, flare := 0.46, hood := true) -> void:
 	attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.2,0.12), Vector2(0.3,-0.3), Vector2(flare,-0.9), Vector2(flare+0.04,-1.0), Vector2(0.0,-1.0)], robe), Vector3(0, 0, 0))
 	attach("pelvis", _part(Clay._cyl(flare+0.01, flare+0.04, 0.05, 20), trim), Vector3(0, -0.9, 0))
+	# round 3: the rigid skirt cannot follow a stride or a seat, so knees and shins poked through it as skin
+	# patches (Ananke, Boreas) and Hades' thighs came out bare when seated: robe-coloured cloth on each leg
+	_leg_cloth(robe)
 	if not q_on:   # the sculpted bodies wear a CC0 outfit top instead
 		attach("spine_03", Clay.pot([Vector2(0.0,0.16), Vector2(0.17,0.15), Vector2(0.24,0.0), Vector2(0.2,-0.25), Vector2(0.0,-0.25)], robe), Vector3(0, 0.0, 0))
 		attach("spine_03", _part(Clay._box(Vector3(0.46, 0.05, 0.3)), trim), Vector3(0, 0.1, 0))
@@ -467,8 +476,6 @@ func _dress_npc(k: String) -> void:
 				attach("clavicle_l", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(0.1, 0.06, 0))
 				attach("clavicle_r", _part(Clay._sph(0.13), crim, Vector3.ZERO, Vector3(1.3, 0.7, 1.1)), Vector3(-0.1, 0.06, 0))
 			_q_garment(Q_MP, ["Body"], Color(0.30, 0.12, 0.12)); _q_garment(Q_MR, ["Pauldron"], Color(0.70, 0.22, 0.16))
-			for sd in ["l", "r"]:   # round 3: seated, his thighs came out of the robe bare; a dark cloth over each
-				attach("thigh_" + sd, _part(Clay._box(Vector3(0.2, 0.48, 0.2)), robe), Vector3(0, 0.22, 0))
 			for i in 5:   # dying ember crown
 				var a := -0.8 + i * 0.4
 				attach("Head", _glow_part(Clay._cyl(0.0, 0.03, 0.2, 5), Color(1.0, 0.3, 0.12), 2.5), Vector3(sin(a) * 0.11, 0.2, -cos(a) * 0.03), Vector3(-10, 0, -a * 25))
