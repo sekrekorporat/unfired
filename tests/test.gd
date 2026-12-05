@@ -65,11 +65,22 @@ func _draw_now() -> void:
 func _shot(name: String) -> void:
 	await _wait(2)
 	_boxes(name)
+	if OS.get_environment("UF_RECTS") == "1": _dump_rects(name, main.ui)
 	if not _cap_ok: return
 	_draw_now()
 	var img := get_viewport().get_texture().get_image()
 	if img == null: return
 	img.save_png("%s/%s.png" % [shots_dir, name])
+
+# round 4: UF_RECTS=1 prints every visible text control's screen rect (to refit tools/textcheck.py boxes)
+func _dump_rects(shot: String, n: Node) -> void:
+	for c in n.get_children():
+		if c is CanvasItem and not (c as CanvasItem).visible: continue
+		if (c is Label or c is Button) and String(c.text) != "":
+			var r: Rect2 = (c as Control).get_global_rect()
+			var fs: int = (c as Control).get_theme_font_size("font_size")
+			print("RECT %s|%s|%d,%d,%d,%d|%d" % [shot, String(c.text).substr(0, 40).replace("\n", " "), r.position.x, r.position.y, r.end.x, r.end.y, fs])
+		_dump_rects(shot, c)
 
 # ---------------- figure boxes (for tools/figcheck.py) ----------------
 func _boxes(shot: String) -> void:
