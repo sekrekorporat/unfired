@@ -404,7 +404,10 @@ func _dress_npc(k: String) -> void:
 			_q_body(false, Color(0.78, 0.62, 0.52), ["Hair_Buzzed", "Hair_Beard"], Color(0.14, 0.09, 0.07))
 			var lea := Clay.mat(Color(0.36, 0.20, 0.12), 0.5); var bron := Clay.mat(Color(0.75, 0.50, 0.25), 0.9)
 			attach("pelvis", Clay.pot([Vector2(0.0,0.12), Vector2(0.22,0.12), Vector2(0.3,-0.3), Vector2(0.34,-0.55), Vector2(0.0,-0.55)], lea), Vector3.ZERO)
-			attach("spine_02", _part(Clay._box(Vector3(0.36, 0.5, 0.06)), lea), Vector3(0, 0.0, 0.14))
+			# round 3 (spec P1 repair b): the flat leather bib read as a rectangular slab on his chest; now a bare
+			# smith's chest with one diagonal leather strap (the waist apron and bracers stay)
+			if not q_on: attach("spine_02", _part(Clay._box(Vector3(0.36, 0.5, 0.06)), lea), Vector3(0, 0.0, 0.14))
+			else: attach("spine_03", _part(Clay._box(Vector3(0.055, 0.62, 0.025)), lea), Vector3(0.0, -0.08, 0.135), Vector3(0, 0, 38))
 			if not q_on: attach("spine_03", _part(Clay._box(Vector3(0.62, 0.08, 0.32)), bron), Vector3(0, 0.12, 0))
 			_q_garment(Q_MR, ["Bracer", "Belt_1"], Color(0.80, 0.55, 0.35))
 			if not q_on: attach("Head", _part(Clay._sph(0.13), Clay.mat(Color(0.14, 0.09, 0.07), 0.4), Vector3.ZERO, Vector3(0.66, 0.55, 0.42)), Vector3(0, -0.04, 0.065))  # beard

@@ -40,7 +40,7 @@ const LIB := {
 			"turn": [["spine_03", X, -9.0], ["spine_02", Z, -5.0], ["Head", X, -10.0], ["Head", Y, 14.0]]},
 		# offer: the left hand thrust toward the cards, palm up; the right arm swept back
 		"offer": {"clip": "Spell_Simple_Idle", "t": 1.2,
-			"aim": {"upperarm_l": Vector3(0.45, -0.1, 0.88), "lowerarm_l": Vector3(0.4, 0.12, 0.9), "hand_l": Vector3(0.45, 0.2, 0.85),
+			"aim": {"upperarm_l": Vector3(0.5, 0.3, 0.8), "lowerarm_l": Vector3(0.45, 0.48, 0.75), "hand_l": Vector3(0.5, 0.55, 0.68),
 				"upperarm_r": Vector3(-0.6, -0.65, -0.35), "lowerarm_r": Vector3(-0.35, -0.8, -0.3)},
 			"turn": [["spine_02", Y, 16.0], ["spine_03", X, 6.0], ["Head", Y, 8.0], ["Head", X, -4.0]]},
 		# upgrade: a fist raised high, head thrown back (a gale of a laugh)
@@ -59,8 +59,8 @@ const LIB := {
 		# offer: hammer leaning on the free hand side, the left hand held open to you
 		"offer": {"clip": "Idle", "t": 0.4,
 			"aim": {"upperarm_r": Vector3(-0.3, -0.85, 0.3), "lowerarm_r": Vector3(-0.1, -0.55, 0.8),
-				"upperarm_l": Vector3(0.38, -0.45, 0.8), "lowerarm_l": Vector3(0.3, 0.05, 0.95), "hand_l": Vector3(0.35, 0.15, 0.9)},
-			"turn": [["spine_03", X, 4.0], ["Head", Y, 16.0], ["Head", X, 4.0]],
+				"upperarm_l": Vector3(0.28, -0.85, 0.45), "lowerarm_l": Vector3(0.25, 0.0, 0.97), "hand_l": Vector3(0.3, 0.12, 0.95)},
+			"turn": [["spine_03", X, 4.0], ["Head", Y, 16.0], ["Head", X, 8.0]],
 			"prop": {"dir": Vector3(-0.15, -1.0, 0.2), "grip": 0.44}},
 		# upgrade: hammer hoisted onto the shoulder, chest up (proud of the work)
 		"upgrade": {"clip": "Idle", "t": 0.8,
@@ -96,9 +96,10 @@ const LIB := {
 				"upperarm_l": Vector3(0.2, -0.98, 0.05), "lowerarm_l": Vector3(0.32, -0.94, 0.12), "hand_l": Vector3(0.5, -0.82, 0.25),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
 			"turn": [["Head", Y, 6.0]]},
-		# offer: one hand lifted slowly toward you at shoulder height, palm down (bestowing shadow)
+		# offer: one hand lowered toward you, palm down, letting the shadow fall (round 3: low, so the four god
+		# offers read as four silhouettes: Boreas up and out, Demeter level, Hephaestus close and bent, Nyx low)
 		"offer": {"clip": "Idle", "t": 1.6,
-			"aim": {"upperarm_l": Vector3(0.45, -0.05, 0.9), "lowerarm_l": Vector3(0.42, 0.06, 0.9), "hand_l": Vector3(0.5, -0.15, 0.85),
+			"aim": {"upperarm_l": Vector3(0.4, -0.6, 0.7), "lowerarm_l": Vector3(0.45, -0.42, 0.78), "hand_l": Vector3(0.5, -0.55, 0.66),
 				"upperarm_r": Vector3(-0.2, -0.98, 0.05), "lowerarm_r": Vector3(-0.3, -0.94, 0.15),
 				"thigh_l": Vector3(-0.02, -1.0, 0.0), "thigh_r": Vector3(0.02, -1.0, 0.0)},
 			"turn": [["Head", Y, 14.0], ["Head", X, 6.0]]},
