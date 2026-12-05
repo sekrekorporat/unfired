@@ -45,12 +45,13 @@ func _orb(f: Node3D, gkey: String) -> void:
 		var s2r: Transform3D = f.call("_skel_to_rig")
 		dir = (s2r * sk.get_bone_global_rest(mi)).origin - (s2r * sk.get_bone_global_rest(hi)).origin
 	var orb := Node3D.new()
-	orb.add_child(Clay._mi(Clay._sph(0.085), Clay.glow(c.lightened(0.35), 4.0)))
-	var halo := Clay._mi(Clay._sph(0.15), Clay.glow(c, 1.6))
+	# round 4 pass 2: energy 4.0 (core) / 1.6 (halo) clipped every god's orb to the same flat white disc (A renders), and the
+	# additive halo drew a dark ring on the transparent canvas. Lower energies keep the god's hue; the halo is plain alpha.
+	orb.add_child(Clay._mi(Clay._sph(0.085), Clay.glow(c.lightened(0.1), 0.35)))
+	var halo := Clay._mi(Clay._sph(0.15), Clay.glow(c, 0.25))
 	var hm := halo.material_override as StandardMaterial3D
 	if hm:
 		hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; hm.albedo_color = Color(c, 0.35)
-		hm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	orb.add_child(halo)
 	var l := OmniLight3D.new(); l.light_color = c; l.light_energy = 2.2; l.omni_range = 1.6
 	orb.add_child(l)

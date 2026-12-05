@@ -198,7 +198,7 @@ static func apply(fig: Node3D, key: String, ctx := "talk", sway := 0.0) -> PoseM
 	if p.has("orb"):
 		var orb := Node3D.new(); orb.name = "PoseOrb"
 		var oc: Color = p.orb.color
-		orb.add_child(Clay._mi(Clay._sph(float(p.orb.r)), Clay.glow(oc.lightened(0.35), 3.5)))
+		orb.add_child(Clay._mi(Clay._sph(float(p.orb.r)), Clay.glow(oc.lightened(0.1), 0.35)))
 		var l := OmniLight3D.new(); l.light_color = oc; l.light_energy = 1.6; l.omni_range = 1.2
 		orb.add_child(l)
 		fig.add_child(orb)
