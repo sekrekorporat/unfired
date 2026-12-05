@@ -35,6 +35,11 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(clip_dir)
 	var vt := get_viewport().get_texture()
 	_cap_ok = vt != null and vt.get_image() != null
+	# round 3: --fast-shots draws ONLY the frames that are saved (software GL on the 3-core ARM box renders ~1.5
+	# frames/s, so a full run took > 40 min). Game logic, frame counts and timing are unchanged; the renderer is
+	# gl_compatibility without temporal effects, so a forced draw shows the same frame a normal one would.
+	_fast = _cap_ok and "--fast-shots" in OS.get_cmdline_user_args()
+	if _fast: RenderingServer.render_loop_enabled = false
 	Juice.disabled = true
 	main = preload("res://scripts/main.gd").new()
 	main.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -52,10 +57,16 @@ func _wait(frames: int) -> void:
 	for i in frames:
 		await get_tree().process_frame
 
+var _fast := false
+func _draw_now() -> void:
+	if not _fast: return
+	for i in 2: RenderingServer.force_draw(true, 0.0)
+
 func _shot(name: String) -> void:
 	await _wait(2)
 	_boxes(name)
 	if not _cap_ok: return
+	_draw_now()
 	var img := get_viewport().get_texture().get_image()
 	if img == null: return
 	img.save_png("%s/%s.png" % [shots_dir, name])
@@ -319,6 +330,7 @@ func _boon_by_keys(run) -> bool:
 
 func _clipframe() -> void:
 	if not _cap_ok: return
+	_draw_now()
 	var img := get_viewport().get_texture().get_image()
 	if img == null: return
 	img.save_png("%s/f%03d.png" % [clip_dir, frame_i])
