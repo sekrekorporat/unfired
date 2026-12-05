@@ -637,7 +637,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	# Interact / attack skips the current line (like advancing a Hades conversation)
 	if dlg_box and dlg_box.visible and modal == null:
-		if e.is_action_pressed("interact") or e.is_action_pressed("attack") or e.is_action_pressed("ui_accept"):
+		# round 4 M2.7: Space (the dash key) advances a line too
+		if e.is_action_pressed("interact") or e.is_action_pressed("attack") or e.is_action_pressed("ui_accept") or e.is_action_pressed("dash"):
 			hide_dialogue()
 			get_viewport().set_input_as_handled()
 
@@ -1193,14 +1194,45 @@ func show_title(main) -> void:
 	var tag := _lbl("A clay child of a dying god descends the Kiln-Under.", FONT_SC, 32, BONE, 6)
 	tag.position = Vector2(118, 340)
 	root.add_child(tag)
-	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 12)
-	v.position = Vector2(110, 560)
+	# round 4 M2.7: hero key art on the right (a render we own), about 900 px tall in x 1150-1850, fully opaque
+	var art: Texture2D = _portrait("player", "receive_hephaestus")
+	if art:
+		var img := art.get_image()
+		if img and img.is_compressed(): img.decompress()
+		var u: Rect2i = img.get_used_rect() if img else Rect2i(0, 0, art.get_width(), art.get_height())
+		var sc := minf(960.0 / float(maxi(1, u.size.y)), 700.0 / float(maxi(1, u.size.x)))
+		var ka := TextureRect.new(); ka.name = "KeyArt"; ka.texture = art
+		ka.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ka.stretch_mode = TextureRect.STRETCH_SCALE
+		ka.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ka.size = Vector2(art.get_width(), art.get_height()) * sc
+		var left := 1150.0 + (700.0 - u.size.x * sc) * 0.5
+		var top := 1100.0 - u.size.y * sc   # feet just leave the frame
+		ka.position = Vector2(left - u.position.x * sc, top - u.position.y * sc)
+		root.add_child(ka)
+	# menu entries as plain text (no boxes) with a gold marker on the selected one
+	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", 6)
+	v.position = Vector2(150, 560)
 	root.add_child(v)
+	var mark := Diamond.new(); mark.name = "MenuMark"; mark.col = GOLD_HI; mark.slot = "passive"; mark.sym_s = 11.0
+	mark.size = Vector2(30, 30); mark.visible = false
+	root.add_child(mark)
+	var flat := StyleBoxEmpty.new(); flat.content_margin_left = 4; flat.content_margin_top = 4; flat.content_margin_bottom = 4
 	for e in [["Enter the Workshop", func(): _close_modal(); main.show_hub()], ["Options", func(): show_options()], ["Controls", func(): show_controls()]]:
 		var b := _btn(v, e[0], e[1])
-		b.custom_minimum_size = Vector2(520, 66)
+		b.custom_minimum_size = Vector2(560, 58)
 		b.add_theme_font_override("font", FONT_HEAD)
-		b.add_theme_font_size_override("font_size", 32)
+		b.add_theme_font_size_override("font_size", 38)
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]: b.add_theme_stylebox_override(st, flat)
+		b.add_theme_color_override("font_color", Color(BONE, 0.82))
+		b.add_theme_color_override("font_hover_color", GOLD_HI)
+		b.add_theme_color_override("font_focus_color", GOLD_HI)
+		b.add_theme_color_override("font_pressed_color", GOLD_HI)
+		b.add_theme_constant_override("outline_size", 6)
+		b.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.02))
+		b.mouse_entered.connect(b.grab_focus)
+		b.focus_entered.connect(func():
+			mark.visible = true
+			mark.position = Vector2(v.position.x - 42.0, v.position.y + b.position.y + (b.size.y - 30.0) * 0.5))
 	var keys := _lbl("Strike J / LMB  ·  Special K  ·  Cast L / RMB  ·  Dash Space  ·  Plea U  ·  Interact E  ·  Pause Esc", FONT_BOLD, 27, Color(0.92, 0.87, 0.78), 6)
 	keys.position = Vector2(112, 1010)
 	root.add_child(keys)

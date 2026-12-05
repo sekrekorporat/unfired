@@ -429,7 +429,7 @@ func _run() -> void:
 	print("NOTE 01d_talk3: %d characters, %d lines in the card" % [longest.length(), main.ui.dlg_txt.get_line_count()])
 	await _shot("01d_talk3")
 	await _tap(KEY_SPACE)
-	print("NOTE (d2) Space on a conversation line: dialogue visible after = %s (only E / J / LMB close it in ui.gd)" % main.ui.dlg_box.visible)
+	_ok(not main.ui.dlg_box.visible, "(d2) Space advances a conversation line")
 	main.ui.hide_dialogue(); await _wait(1)
 
 	# ---- (a) pause opened and left with real keys / clicks ----
