@@ -45,7 +45,7 @@ const LIB := {
 				"upperarm_r": Vector3(-0.6, -0.65, -0.35), "lowerarm_r": Vector3(-0.35, -0.8, -0.3)},
 			"turn": [["spine_02", Y, 16.0], ["spine_03", X, 6.0], ["Head", Y, 8.0], ["Head", X, -4.0]]},
 		# upgrade: a fist raised high, head thrown back (a gale of a laugh)
-		"upgrade": {"clip": "Spell_Simple_Idle", "t": 0.2,
+		"upgrade": {"clip": "Spell_Simple_Idle", "t": 0.2, "fist": ["r", "l"],
 			"aim": {"upperarm_r": Vector3(-0.35, 0.92, 0.15), "lowerarm_r": Vector3(-0.1, 1.0, 0.12),
 				"upperarm_l": Vector3(0.62, -0.7, -0.3), "lowerarm_l": Vector3(-0.55, -0.35, 0.5)},
 			"turn": [["spine_03", X, -12.0], ["Head", X, -20.0], ["Head", Y, 10.0]]},
