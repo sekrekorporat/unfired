@@ -415,6 +415,15 @@ func _fit_card() -> void:
 
 ## Round 3 (sean msg 37934): each speaker has a portrait per context (talk / offer / upgrade / trade / reach),
 ## like Hades swaps a character's pose by situation. Falls back to the talk portrait.
+## Round 3: portraits are rendered on a wide canvas (1500x1400) so held-out hands, the hammer and the oar are never cut
+## by the canvas. Place one by its HEIGHT and the body's centre x, so every portrait shows the figure at the same size
+## and spot whatever its width (a reaching arm may run under the text card, as in Hades).
+func _place_portrait(tr: TextureRect, tex: Texture2D, cx: float, top: float, h: float) -> void:
+	if tr == null or tex == null: return
+	var sc := h / float(maxi(1, tex.get_height()))
+	tr.size = Vector2(tex.get_width() * sc, h)
+	tr.position = Vector2(cx - tr.size.x * 0.5, top)
+
 func _portrait(who: String, ctx := "talk") -> Texture2D:
 	var key: String = SPEAKERS.get(who, {}).get("key", who.to_lower())
 	if ctx != "" and ctx != "talk":
@@ -502,6 +511,7 @@ func say(who: String, text: String, ctx := "talk") -> void:
 	_fit_card.call_deferred()
 	var tex := _portrait(who, ctx)
 	dlg_portrait.texture = tex
+	_place_portrait(dlg_portrait, tex, 430.0, 50.0, 1030.0)
 	dlg_portrait.visible = tex != null
 	var dur: float = clamp(2.5 + text.length() * 0.05, 4.0, 9.0)
 	if not is_inside_tree(): return
@@ -658,7 +668,8 @@ func show_boons(choices: Array, god: String) -> void:
 	if tex:
 		var p := TextureRect.new(); p.texture = tex
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		p.position = Vector2(10, 80); p.size = Vector2(640, 1000); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place_portrait(p, tex, 330.0, 82.0, 996.0)
 		root.add_child(p)
 	var col := VBoxContainer.new()
 	col.position = Vector2(640, 110); col.custom_minimum_size = Vector2(1220, 0)
@@ -784,7 +795,8 @@ func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	if tex:
 		var p := TextureRect.new(); p.texture = tex
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		p.position = Vector2(10, 80); p.size = Vector2(640, 1000); p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_place_portrait(p, tex, 330.0, 82.0, 996.0)
 		root.add_child(p)
 	var ban := PanelContainer.new()
 	var bs := _slate(0.95, GOLD_HI, 2, 16)

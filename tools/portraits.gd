@@ -57,7 +57,9 @@ func _orb(f: Node3D, gkey: String) -> void:
 
 func _render(key: String, ctx := "talk", gkey := "") -> void:
 	var sv := SubViewport.new()
-	sv.size = Vector2i(900, 1400)
+	# round 3: 900 -> 1500 wide (same height, same vertical fov, so the same figure size): the held-out hands of the
+	# offer/upgrade/trade poses, Boreas' flung arm, the hammer and the oar were cut by the 900 px canvas edge
+	sv.size = Vector2i(1500, 1400)
 	sv.transparent_bg = true
 	sv.own_world_3d = true
 	sv.msaa_3d = Viewport.MSAA_4X
