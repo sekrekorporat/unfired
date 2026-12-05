@@ -26,11 +26,12 @@ const LIB := {
 			"aim": {"upperarm_r": Vector3(-0.18, -0.95, 0.22), "lowerarm_r": Vector3(0.25, -0.35, 0.9), "hand_r": Vector3(0.35, -0.2, 0.9),
 				"upperarm_l": Vector3(0.32, -0.8, 0.5), "lowerarm_l": Vector3(0.3, 0.3, 0.9), "hand_l": Vector3(0.25, 0.15, 1.0)},
 			"turn": [["spine_02", X, 4.0], ["Head", X, 14.0], ["Head", Y, 12.0], ["Head", Z, -6.0]]},
-		# heal / fate gate: both hands cupped forward, presenting (a gift held out)
+		# heal / fate gate: a blessing. The left hand lifts out and up toward the child, palm up (giving the light),
+		# the right hand rests on her chest; the talk pose keeps that hand low on her belly and the other arm low
 		"offer": {"clip": "Idle", "t": 0.6,
-			"aim": {"upperarm_r": Vector3(-0.2, -0.55, 0.8), "lowerarm_r": Vector3(0.15, 0.15, 1.0), "hand_r": Vector3(0.25, 0.1, 1.0),
-				"upperarm_l": Vector3(0.25, -0.55, 0.8), "lowerarm_l": Vector3(0.1, 0.15, 1.0), "hand_l": Vector3(-0.1, 0.1, 1.0)},
-			"turn": [["spine_02", X, 8.0], ["Head", X, 10.0], ["Head", Y, 8.0]]},
+			"aim": {"upperarm_r": Vector3(-0.15, -0.9, 0.35), "lowerarm_r": Vector3(0.5, 0.55, 0.65), "hand_r": Vector3(0.45, 0.6, 0.6),
+				"upperarm_l": Vector3(0.5, 0.1, 0.85), "lowerarm_l": Vector3(0.42, 0.48, 0.78), "hand_l": Vector3(0.35, 0.45, 0.82)},
+			"turn": [["spine_02", X, 6.0], ["spine_03", X, -4.0], ["Head", X, 4.0], ["Head", Y, 10.0]]},
 	},
 	"boreas": {
 		# restless, proud: wide stance, one arm flung out and up, the other fist on the hip, chest out
