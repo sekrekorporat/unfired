@@ -104,6 +104,11 @@ func alpha() -> float:
 func active() -> bool:
 	return t >= 0.0
 
+## SIDE A's status strip (ui.gd _plane_card_up) waits while this returns true. The layer itself stays visible
+## because it also carries the HUD cone.
+func showing() -> bool:
+	return active()
+
 func at_full() -> bool:
 	return t >= FADE_IN and t < FADE_IN + HOLD
 
