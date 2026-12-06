@@ -29,6 +29,7 @@ static func run(t) -> void:
 	await _status_checks(t, run)
 	await _keyword_checks(t, run)
 	await _status_page_checks(t, run)
+	await _a4_checks(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
 	await _tint_checks(t, run)
@@ -306,6 +307,29 @@ static func _status_page_checks(t, run) -> void:
 	await t._wait_unpaused(30)
 	if t.get_tree().paused: ui.resume()
 	await t._wait(3)
+
+# ---------------- Round 6 A4.1 / A4.2 ----------------
+static func _a4_checks(t, run) -> void:
+	var ui = t.main.ui
+	if ui == null or not ui.has_method("bark_min_x"):
+		t._ok(false, "A4: no bark_min_x"); return
+	ui.bark("Kilnwarden", "YOU ARE STILL SOFT CLAY.")
+	await t._wait(3)
+	var bx: Control = ui._bark_box
+	var hp_r: Rect2 = ui.hp_lbl.get_global_rect()
+	var br: Rect2 = bx.get_global_rect() if bx else Rect2()
+	var nm_px := 0
+	if bx:
+		for l in bx.find_children("*", "Label", true, false):
+			if String(l.text) == "KILNWARDEN": nm_px = l.get_theme_font_size("font_size")
+	var bn_px := 0
+	if ui.boss_box and ui.boss_box.get_child_count() > 0 and ui.boss_box.get_child(0) is Label:
+		bn_px = ui.boss_box.get_child(0).get_theme_font_size("font_size")
+	t._ok(bx != null and br.position.x >= hp_r.end.x + 16.0, "A4.1: bark box starts at x %d, HP number ends at x %d (gap %d >= 16)" % [br.position.x, hp_r.end.x, br.position.x - hp_r.end.x])
+	t._ok(nm_px >= 32 and bn_px >= 32, "A4.2: boss name %d px, bark name %d px (>= 32)" % [bn_px, nm_px])
+	if bx: bx.queue_free()
+	ui._bark_box = null
+	await t._wait(2)
 
 # ---------------- Round 6 A3 part 1: reward voices ----------------
 ## The Audio API is always checked (spy: Audio.played_count / Audio._last_names). The run.gd hook-up is MAIN's

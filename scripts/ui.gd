@@ -371,9 +371,9 @@ func _build_hud() -> void:
 	boss_box.add_theme_constant_override("separation", 4)
 	boss_box.visible = false
 	root.add_child(boss_box)
-	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 30, GOLD_HI, 7)
+	var bn := _lbl("THE KILNWARDEN", FONT_HEAD, 32, GOLD_HI, 7)   # round 6 A4.2: 32 px (caps >= 20)
 	bn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bn.custom_minimum_size = Vector2(760, 34)
+	bn.custom_minimum_size = Vector2(760, 36)
 	boss_box.add_child(bn)
 	# round 3 P2b: bright red fill, 2 px gold frame; round 5: 760x18
 	boss_bar = _bar(760, 18, Color(0.90, 0.13, 0.08), Color(1.0, 0.45, 0.28))
@@ -766,6 +766,7 @@ func _draw_door_marks() -> void:
 	var L := door_layout()
 	var ci := _doormarks
 	for e in L.doors:
+		if not bool(e.on_screen): continue   # round 6 A4.4: a door's marks are drawn only when its whole emblem box is on screen
 		var a := 0.95 + 0.05 * (float(e.pulse) - 1.0) / 0.045   # alpha 0.90-1.00
 		var er: Rect2 = e.emblem
 		_draw_emblem(ci, String(e.type), er.get_center(), er.size.x * 0.5, a)
@@ -1101,6 +1102,10 @@ func when_line_done(cb: Callable, max_s := 3.0) -> void:
 ## and the currency row (x >= 1400). Round 4 put a 60 %-wide box top-centre over the arena.
 var _bark_box: Control
 const BARK_W := 800.0
+const BARK_HP_GAP := 16.0
+func bark_min_x() -> float:
+	if hp_lbl and is_instance_valid(hp_lbl) and hp_lbl.is_visible_in_tree(): return hp_lbl.get_global_rect().end.x + BARK_HP_GAP
+	return 0.0
 func bark(who: String, text: String) -> void:
 	if not hud_root: return
 	if _bark_box and is_instance_valid(_bark_box): _bark_box.queue_free()
@@ -1117,7 +1122,7 @@ func bark(who: String, text: String) -> void:
 	_bark_box = pc
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", -2)
 	pc.add_child(v)
-	var nm := _lbl(who.to_upper(), FONT_SC, 30, Color(sp.col).lightened(0.35), 5)   # round 5: 30 px = 21 px caps (textcheck >= 20)
+	var nm := _lbl(who.to_upper(), FONT_SC, 32, Color(sp.col).lightened(0.35), 5)   # round 6 A4.2: 32 px (round 5: 30)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nm)
 	var l := _lbl(text, FONT_BOLD, 30, BONE, 5)   # round 5: the boss shouts in caps; 26 px caps measure 18 px (< textcheck 20), 30 px = 23
@@ -1127,9 +1132,15 @@ func bark(who: String, text: String) -> void:
 	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	l.custom_minimum_size = Vector2(BARK_W - 40.0, 0)
 	v.add_child(l)
-	var place := func(): pc.position = Vector2((1920.0 - pc.size.x) * 0.5, maxf(900.0, 1062.0 - pc.size.y))
+	# round 6 A4.1: the box starts >= 16 px right of the HP number
+	var x0 := maxf(560.0, bark_min_x())
+	if x0 > 560.0:   # keep the right edge at x 1360: the box narrows instead of reaching the currency row
+		pc.custom_minimum_size.x = minf(BARK_W, 1360.0 - x0)
+		l.custom_minimum_size.x = pc.custom_minimum_size.x - 40.0
+		pc.size.x = pc.custom_minimum_size.x   # a Control keeps its old width when its minimum shrinks
+	var place := func(): pc.position = Vector2(maxf((1920.0 - pc.size.x) * 0.5, x0), maxf(900.0, 1062.0 - pc.size.y))
 	pc.resized.connect(place)
-	pc.position = Vector2(560, 930)
+	pc.position = Vector2(x0, 930)
 	var dur: float = clampf(2.0 + text.length() * 0.045, 3.0, 6.0)
 	pc.modulate.a = 0.0
 	var tw := pc.create_tween()
