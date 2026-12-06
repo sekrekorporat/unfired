@@ -489,6 +489,8 @@ static func _rubble(m: Material, rng: RandomNumberGenerator) -> Node3D:
 static func _urn_cluster(B: Dictionary, rng: RandomNumberGenerator, count: int) -> Node3D:
 	var n := Node3D.new()
 	var tints := [Color(0.72, 0.38, 0.22), Color(0.62, 0.42, 0.26), B.trim * 0.85, B.wall * 1.5]
+	var unfired: bool = B.get("biome_props", "") == "racks"   # round 6 plane I: floor pots in the same pale unfired clay
+	if unfired: tints = [Color(0.788, 0.749, 0.682), Color(0.75, 0.71, 0.645), Color(0.82, 0.78, 0.71)]
 	for i in count:
 		var prof = [Clay.AMPHORA, Clay.BELLY, Clay.BELLY][rng.randi() % 3]
 		var s := rng.randf_range(0.55, 1.0)
@@ -498,7 +500,7 @@ static func _urn_cluster(B: Dictionary, rng: RandomNumberGenerator, count: int) 
 		n.add_child(u)
 		# painted band
 		var band := Clay._mi(Clay._cyl(0.36 * s * 0.85, 0.36 * s * 0.85, 0.06, 16), Clay.mat(Color(0.08, 0.05, 0.04), 0.2, false), u.position + Vector3(0, 0.5 * s * 0.85, 0))
-		if u.rotation.z == 0.0: n.add_child(band)
+		if u.rotation.z == 0.0 and not unfired: n.add_child(band)
 	return n
 
 static func _banner(B: Dictionary, rng: RandomNumberGenerator) -> Node3D:
