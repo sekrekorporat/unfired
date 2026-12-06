@@ -27,6 +27,7 @@ static func run(t) -> void:
 	await _swing_check(t, run)
 	await _numbers_check(t, run)
 	await _status_checks(t, run)
+	await _keyword_checks(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
 	await _tint_checks(t, run)
@@ -127,6 +128,107 @@ static func _audio_checks(t, run) -> void:
 	e.state = "idle" if st0 != "wind" else st0
 	e._tele.visible = false
 	await t._wait(2)
+
+# ---------------- Round 6 A1.3: status keywords on the boon cards ----------------
+static func _kw_ids(hud) -> Array:
+	return hud.keyword_boxes().map(func(k): return String(k.id))
+
+static func _keyword_checks(t, run) -> void:
+	var hud = t.main.ui
+	if hud == null or not hud.has_method("keyword_boxes"):
+		t._ok(false, "A1.3: no HUD / keyword_boxes"); return
+	# (1) every boon text: each status word is coloured
+	var rx := RegEx.new(); rx.compile("(?i)\\b(rim|scorch|bloom|umbra|froz|freez|root|blind)[a-z']*")
+	var n_kw := 0; var n_col := 0; var left := []
+	for b in Data.BOONS + Data.DUOS:
+		var txt: String = hud._boon_desc(b, "common")
+		for m in rx.search_all(txt):
+			n_kw += 1
+			if Status.keyword_id(m.get_string()) == "": left.append(m.get_string())
+		n_col += Status.bbcode(txt).count("[color=")
+	t._ok(n_kw > 0 and left.is_empty() and n_col == n_kw,
+		"A1.3: %d boon + %d duo descriptions: %d status keywords, %d coloured, %d left uncoloured %s" % [Data.BOONS.size(), Data.DUOS.size(), n_kw, n_col, left.size(), left])
+	# (2) the boon screen: Northgale Strike (Rime), Glassfrost (Rime + Scorch), Thornstrike (Bloom)
+	var duo := {}
+	for d in Data.DUOS:
+		if String(d.id) == "glassfrost": duo = d
+	var offers := [{"boon": Data.boon_by_id("B1"), "rarity": "common"}, {"boon": duo, "rarity": "rare"},
+		{"boon": Data.boon_by_id("D1"), "rarity": "common"}]
+	hud.show_boons(offers, "Boreas")
+	await t._wait(4)
+	var cards: Array = hud._kw_cards
+	var bold_ok := true; var h_ok := true; var hs := []
+	for c in cards:
+		var ds = c.find_child("Desc", true, false)
+		if not (ds is RichTextLabel) or (Array(c.get_meta("kw", [])).size() > 0 and String(ds.text).find("[b][color=") < 0): bold_ok = false
+		# the card keeps its size: the rich text is as tall as a Label of the same text (+-3 px)
+		if ds is RichTextLabel:
+			var box := VBoxContainer.new(); box.size = Vector2(980, 10); box.position = Vector2(-3000, 0)
+			var lb: Label = hud._lbl(String(c.get_meta("desc", "")), hud.FONT_BODY, 28, Color.WHITE, 5)
+			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; lb.custom_minimum_size = Vector2(980, 0)
+			box.add_child(lb); hud.add_child(box)
+			await t._wait(2)
+			hs.append("%d/%d" % [int(ds.size.y), int(lb.size.y)])
+			if absf(ds.size.y - lb.size.y) > 3.0: h_ok = false
+			box.queue_free()
+	t._ok(cards.size() == 3 and bold_ok and h_ok,
+		"A1.3: boon cards show status words in bold god colour (bbcode) and keep their size: desc height rich/label %s px" % [hs])
+	var c0: int = hud.keyword_card(); var ids0 := _kw_ids(hud)
+	# Right key -> card 1, Right -> card 2 (real key events); the strip follows within 2 frames
+	var follow := []
+	var lay1 := []
+	for step in [1, 2]:
+		var f0 := Engine.get_process_frames()
+		t._key(KEY_RIGHT, true)
+		var fr := -1
+		for f in 4:
+			await t._wait(1)
+			if fr < 0 and hud.keyword_card() == step: fr = Engine.get_process_frames() - f0
+		t._key(KEY_RIGHT, false)
+		await t._wait(2)
+		follow.append([step, fr, _kw_ids(hud)])
+		if step == 1:
+			lay1 = hud.keyword_boxes()
+			await t._shot("03k_keywords")
+	# one real mouse motion onto card 0
+	var mp: Vector2 = t.get_viewport().get_final_transform() * (cards[0] as Control).get_global_rect().get_center()
+	var mm := InputEventMouseMotion.new(); mm.position = mp; mm.global_position = mp
+	var fm := Engine.get_process_frames()
+	Input.parse_input_event(mm)
+	var frm := -1
+	for f in 4:
+		await t._wait(1)
+		if frm < 0 and hud.keyword_card() == 0: frm = Engine.get_process_frames() - fm
+	var ids_m := _kw_ids(hud)
+	var seq_ok: bool = c0 == 0 and ids0 == ["rime"] and follow.size() == 2 \
+		and follow[0][1] >= 0 and follow[0][1] <= 2 and follow[0][2] == ["rime", "scorch"] \
+		and follow[1][1] >= 0 and follow[1][1] <= 2 and follow[1][2] == ["bloom"] and frm >= 0 and frm <= 2 and ids_m == ["rime"]
+	t._ok(seq_ok, "A1.3: keyword boxes follow the focus 0 -> 1 -> 2 (Right keys) -> 0 (mouse): card 0 %s; %s; mouse in %d frames %s" % [ids0, follow, frm, ids_m])
+	# layout of card 1's two boxes (in the shot): under the hint row, x >= 640, >= 380 wide, sizes, contrast, covers nothing
+	var plate: Color = hud.kw_plate_seen()
+	var geo_ok := lay1.size() == 2
+	var notes := []
+	var hint_r: Rect2 = hud._kw_hint.get_global_rect()
+	var vh: float = t.get_viewport().get_visible_rect().size.y
+	for k in lay1:
+		var r: Rect2 = k.box
+		var ct: float = hud.contrast(k.text_col, plate); var cn: float = hud.contrast(k.title_col, plate)
+		var hits := 0
+		for c in cards:
+			if r.intersects((c as Control).get_global_rect()): hits += 1
+		if r.intersects(hint_r): hits += 1
+		var ok: bool = r.position.y >= 930.0 and r.position.x >= 640.0 and r.size.x >= 380.0 and r.end.y <= vh \
+			and int(k.title_px) >= 26 and int(k.text_px) >= 22 and ct >= 7.0 and cn >= 7.0 and hits == 0
+		geo_ok = geo_ok and ok
+		notes.append("%s box (%d,%d %dx%d) title %d px text %d px contrast %.1f/%.1f overlaps %d" % [k.id, r.position.x, r.position.y, r.size.x, r.size.y, k.title_px, k.text_px, cn, ct, hits])
+	var port_ok := true
+	if hud.boon_portrait and is_instance_valid(hud.boon_portrait) and lay1.size() > 0:
+		port_ok = (lay1[0].box as Rect2).position.x >= 640.0   # the god's opaque right edge is kept <= 616 (round 5)
+	t._ok(geo_ok and port_ok, "A1.3: keyword boxes under the hint row (y >= 930, hint ends %d): %s" % [int(hint_r.end.y), "; ".join(notes)])
+	var away := InputEventMouseMotion.new(); away.position = Vector2(4, 4); away.global_position = Vector2(4, 4)
+	Input.parse_input_event(away)
+	hud.hide_boons()
+	await t._wait(3)
 
 # ---------------- Round 6 A3 part 1: reward voices ----------------
 ## The Audio API is always checked (spy: Audio.played_count / Audio._last_names). The run.gd hook-up is MAIN's

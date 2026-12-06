@@ -42,12 +42,17 @@ const INFO := {
 const BLIND_COL := Color(0.72, 0.72, 0.74)
 ## words that get the god colour in boon text (A1.3) -> status id
 const KEYWORDS := {
-	"Rime": "rime", "Rimed": "rime", "Frozen": "rime", "freeze": "rime", "frozen": "rime",
-	"Scorch": "scorch", "Scorched": "scorch", "Scorches": "scorch",
-	"Bloom": "bloom", "Bloomed": "bloom", "Rooted": "bloom", "rooted": "bloom", "roots": "bloom",
-	"Umbra": "umbra", "Umbra'd": "umbra",
-	"blind": "blind", "blinded": "blind", "Blind": "blind",
+	"rime": "rime", "rimed": "rime", "frozen": "rime", "freeze": "rime", "freezes": "rime",
+	"scorch": "scorch", "scorched": "scorch", "scorches": "scorch",
+	"bloom": "bloom", "bloomed": "bloom", "blooms": "bloom", "rooted": "bloom", "root": "bloom", "roots": "bloom",
+	"umbra": "umbra", "umbra'd": "umbra",
+	"blind": "blind", "blinded": "blind", "blinds": "blind",
 }
+## matched case-insensitively ("Roots all enemies", "rooted kills"); a possessive "'s" is not part of the word
+static func keyword_id(w: String) -> String:
+	var k := w.to_lower()
+	if k.ends_with("'s"): k = k.substr(0, k.length() - 2)
+	return String(KEYWORDS.get(k, ""))
 
 static func color(id: String) -> Color:
 	if id == "blind": return BLIND_COL
@@ -161,10 +166,8 @@ static func ids_in_text(txt: String) -> Array:
 	var rx := RegEx.new()
 	rx.compile("[A-Za-z']+")
 	for m in rx.search_all(txt):
-		var w := m.get_string()
-		if KEYWORDS.has(w):
-			var id: String = KEYWORDS[w]
-			if not out.has(id): out.append(id)
+		var id := keyword_id(m.get_string())
+		if id != "" and not out.has(id): out.append(id)
 	return out
 
 ## boon text with every status keyword wrapped in [b][color=...] (RichTextLabel bbcode)
@@ -176,8 +179,9 @@ static func bbcode(txt: String) -> String:
 	for m in rx.search_all(txt):
 		var w := m.get_string()
 		out += txt.substr(last, m.get_start() - last)
-		if KEYWORDS.has(w):
-			out += "[b][color=#%s]%s[/color][/b]" % [color(KEYWORDS[w]).to_html(false), w]
+		var id := keyword_id(w)
+		if id != "":
+			out += "[b][color=#%s]%s[/color][/b]" % [color(id).to_html(false), w]
 		else:
 			out += w
 		last = m.get_end()
