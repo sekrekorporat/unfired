@@ -650,6 +650,12 @@ func _run() -> void:
 					_ok(main.ui._modal_talk, "shop uses the talking layout (panel beside Charon)")
 				if Game.obols >= 40: run.shop_buy(0)
 				run.shop_leave(); await _wait(3)
+				# round 6 (spec 6 M1.6): the shop is the last stop of plane I on both routes: its way out names the next chamber
+				if run.awaiting == "doors" and run.pending_doors.size() == 1 and not _leave_label_checked:
+					_leave_label_checked = true
+					var want_l := "To the " + String(preload("res://scripts/planes.gd").of(run.stops[run.idx + 1]).short) if run.next_plane_name() != "" else "Onward"
+					_ok(String(run.pending_doors[0].get("label", "")) == want_l and want_l.begins_with("To the "),
+						"leaving plane %s: the way out reads '%s' (want '%s')" % [str(run.stops[run.idx].get("plane", "?")), run.pending_doors[0].get("label", ""), want_l])
 			"fate":
 				_note_stop(run)
 				await _shot("04_fate")
@@ -1182,6 +1188,7 @@ var _boon_picks := 0
 var _click_ok := false
 var _click_info := "no boon screen"
 var _plane2_done := false
+var _leave_label_checked := false
 var _labels := {}          # stop idx -> room label text seen on the route
 var _card_full_alive := 0  # frames with a card at full alpha while an enemy was alive
 
