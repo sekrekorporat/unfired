@@ -1089,6 +1089,7 @@ func _doors_walk_and_pick(run, pick: int) -> void:
 	# round 6 (spec 6 M2): 02j_doors_far from the spawn corner (south-west), then the veil-in-front-of-the-wall test
 	hero.global_position = Vector3(-run.ROOM * 0.5 + 2.5, 0, run.ROOM * 0.5 - 2.5)
 	await _wait(60)
+	_door_boxes(run, "02j_doors_far")
 	await _shot("02j_doors_far")
 	_veil_ray_test(run)
 	# the 02e frame: hero 3 m south of the centre door's threshold line (round 6: was 4 m)
@@ -1114,6 +1115,7 @@ func _doors_walk_and_pick(run, pick: int) -> void:
 			gap = min(gap, max(gx, gy))
 	ok = ok and (labels.size() < 2 or gap >= 40.0)
 	_ok(ok, "02e doors frame: hero %s, %s, label glyphs %d px, nearest labels %d px apart" % [str(hr.position.round()), "; ".join(info), main.ui.DOOR_LABEL_PX, int(min(gap, 9999.0))])
+	_door_boxes(run, "02e_doors")
 	await _shot("02e_doors")
 	# walk to the picked door (held W/A/S/D, steered every frame), then E
 	var target = null
@@ -1276,6 +1278,19 @@ func _plane_route_checks(run) -> void:
 	for k in _labels.keys():
 		if String(_labels[k]) != run.room_label_for(run.stops[k]): route_ok = false
 	_ok(got4 == want4 and route_ok, "room label of full-plan stop 4 = '%s' (want '%s'); on the route: %s" % [got4, want4, ", ".join(seen)])
+
+## (M2) each veil's screen rectangle, for iter_06's door-glow measure (DOORBOX <shot> <index> x,y,w,h lit|dark)
+func _door_boxes(run, shot: String) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null: return
+	for d in run.doors:
+		if d.veil == null or not is_instance_valid(d.veil): continue
+		var ab: AABB = d.veil.global_transform * d.veil.get_aabb()
+		var lo := Vector2(1e9, 1e9); var hi := Vector2(-1e9, -1e9)
+		for k in 8:
+			var sp := cam.unproject_position(ab.get_endpoint(k))
+			lo = lo.min(sp); hi = hi.max(sp)
+		print("DOORBOX %s %d %d,%d,%d,%d %s" % [shot, d.index, int(lo.x), int(lo.y), int(hi.x - lo.x), int(hi.y - lo.y), "lit" if d.lit else "dark"])
 
 ## (M2) a segment from the camera to each veil centre crosses no wall / frieze mesh (the veil is in front of the wall)
 func _veil_ray_test(run) -> void:
