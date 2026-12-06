@@ -36,7 +36,7 @@ var q_on := false
 ## discarded by the body / outfit / ink materials), so no knee or shin can poke through the rigid skirt as skin.
 var hide_legs := false
 var _body_top := 1.8
-const LEG_CUT := 0.42   # share of the body height: below it the legs are hidden (mid-thigh; the skirt starts at the hip)
+const LEG_CUT := 0.50   # share of the body height: below it the legs are hidden (0.88-0.91 m, just under the hip joint; the arms are at 1.35 m+ in the T-pose bind, so hands never cut). 0.42 left a thigh sliver between the fold ridges (ticket R render 08:22)
 const ROBED := ["ananke", "boreas", "demeter", "nyx", "charon"]
 
 func build(k: String) -> void:
