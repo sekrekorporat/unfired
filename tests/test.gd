@@ -254,6 +254,12 @@ func _audio_tests() -> void:
 	_audio_ui_cfg_test()
 	# voice stealing: with all 12 voices busy a 13th play() still starts a sound
 	var keys: Array = Audio.sfx.keys()
+	# round 5: the 12 LONGEST sounds (a 0.05-0.08 s sound could end inside the loop on the Dummy driver: SIDE A's probe
+	# iter_05/side_a/voice_flake.txt, 1-3 fails in 60)
+	var slen := func(k) -> float:
+		var st = Audio.sfx[k]
+		return st.get_length() if st is AudioStream else 0.0
+	keys.sort_custom(func(a, b): return slen.call(a) > slen.call(b))
 	if keys.size() > 0:
 		for i in 12:
 			Audio._t += 0.05
