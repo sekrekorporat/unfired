@@ -670,7 +670,7 @@ func _run() -> void:
 					_note_stop(run)
 					if run.stops[run.idx].get("biome", "") == "burnout" and not _plane2_done:
 						_plane2_done = true
-						await _wait(30)
+						await _wait(50)   # the card's 0.6 s fade-out ends first
 						await _plane_shot_checks(run, "02h_plane2", 1)
 					if not hud_shot_done and not Game.boons.is_empty():
 						hud_shot_done = true

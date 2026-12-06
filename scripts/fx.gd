@@ -110,7 +110,7 @@ static func weather(kind: String, ext: float) -> CPUParticles3D:
 			p.gravity = Vector3.ZERO
 			p.initial_velocity_min = 0.45; p.initial_velocity_max = 0.55
 			q.size = Vector2(0.9, 1.3)
-			q.material = _wisp_mat(Color(0.902, 0.902, 0.878, 0.22))
+			q.material = _wisp_mat(Color(0.902, 0.902, 0.878, 0.12))
 			p.scale_amount_min = 0.7; p.scale_amount_max = 1.3
 			p.color_ramp = _fade_ramp()
 		"smoke":
