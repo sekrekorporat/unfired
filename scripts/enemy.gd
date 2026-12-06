@@ -61,6 +61,7 @@ func _ready() -> void:
 	if kind == "elite": add_to_group("elite")
 	model = Clay.figure(kind)
 	add_child(model)
+	if kind == "lobber": _lobber_glow()
 	# round 4 (A2.4): ground shadow about 1.2x the figure's width
 	add_child(FX.blob_shadow({"lunger": 1.15, "lobber": 1.25, "brute": 1.7, "exploder": 1.0, "elite": 2.0}.get(kind, 1.2)))
 	var col := CollisionShape3D.new()
@@ -390,3 +391,17 @@ func _flash(c: Color, _t: float) -> void:
 func _clear_flash() -> void:
 	if not model: return
 	Clay.flash(model, Color.BLACK, 0.0)
+	if kind == "lobber": _lobber_glow()
+
+## round 5 (A1.3, QA 4 / eval 4: lobber vs floor dE 17.6 in 02b_fight, 27.6 in 02c_hit, under the >= 30 rule): the
+## lobber kites into the unlit edges of the room, where its brown clay sank into the slate floor. A low self-glow in
+## its own clay colour keeps it readable in shadow (an estimate: (79,62,53) -> about (134,89,61), dE ~39 vs (47,57,66));
+## the hit flash borrows the same emission slot, so the glow is put back after every flash. clay.gd is not touched.
+const LOBBER_GLOW := 0.55
+func _lobber_glow() -> void:
+	for mi in Clay.meshes(model):
+		var m = mi.material_override
+		if m is StandardMaterial3D and m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+			m.emission_enabled = true
+			m.emission = m.albedo_color
+			m.emission_energy_multiplier = LOBBER_GLOW

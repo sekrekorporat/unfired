@@ -27,6 +27,7 @@ static func run(t) -> void:
 	await _numbers_check(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
+	await _tint_checks(t, run)
 	# put things back
 	if is_instance_valid(p):
 		p.global_position = p0; p.face = face0; p.test_mode = tm0; p.invuln = 0.0
@@ -132,7 +133,7 @@ static func _swing_check(t, run) -> void:
 	if cam == null or not p.has_method("swing_tris"):
 		t._ok(false, "A1.2: no camera / swing_tris()"); return
 	var k := _k(t)
-	var worst := 1.0; var worst_dir := ""; var band_px := 0.0
+	var worst := 1.0; var worst_dir := "0 deg"; var band_px := 0.0
 	var face0: Vector3 = p.face
 	for i in 8:
 		var a := deg_to_rad(45.0 * i)
@@ -327,3 +328,34 @@ static func _run_end_checks(t, run) -> void:
 		var fx = AudioServer.get_bus_effect(0, i)
 		if fx is AudioEffectHardLimiter: ceil = fx.ceiling_db
 	t._ok(ceil <= -1.5, "A2.3: Master limiter ceiling %.1f dB (<= -1.5)" % ceil)
+
+
+## A1.3 lobber glow survives a hit flash; A1.4 the boss slam fill alpha (pixel dE / share lines come from figcheck on
+## the rendered shots, see side_a.md).
+static func _tint_checks(t, run) -> void:
+	var lob = null
+	for e in t.get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.get("kind") == "lobber" and e.get("model") != null:
+			lob = e; break
+	if lob == null:
+		print("  SKIP A1.3 lobber glow: no lobber in this room")
+	else:
+		var before := _glow_share(lob)
+		lob._flash(Color(1, 1, 1), 0.1)
+		await t._wait(12)
+		var after := _glow_share(lob)
+		t._ok(before >= 0.99 and after >= 0.99, "A1.3 lobber: shaded parts with the warm self-glow %d %% before / %d %% after a hit flash (100)" % [int(before * 100.0), int(after * 100.0)])
+	var ks = load("res://scripts/kilnwarden.gd").get_script_constant_map()
+	var fa := float(ks.get("TELE_FILL_A", 1.0))
+	var m: ShaderMaterial = FX.tele_mat(Color(0.85, 0.10, 0.22), 2, Vector2(3, 3), 0.14, fa)
+	t._ok(fa <= 0.35 and float(m.get_shader_parameter("fill_a")) <= 0.35 and float(m.get_shader_parameter("rim_w")) >= 0.14 and m.shader.code.find("a = 1.0; }") >= 0,
+		"A1.4 boss slam: fill alpha %.2f (<= 0.35), rim %.2f m at alpha 1.0 (>= 0.14)" % [fa, float(m.get_shader_parameter("rim_w"))])
+
+static func _glow_share(e) -> float:
+	var n := 0; var g := 0
+	for mi in Clay.meshes(e.model):
+		var m = mi.material_override
+		if m is StandardMaterial3D and m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED:
+			n += 1
+			if m.emission_enabled and m.emission_energy_multiplier > 0.3 and m.emission.r > m.emission.b: g += 1
+	return float(g) / float(maxi(n, 1))

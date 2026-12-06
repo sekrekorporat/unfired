@@ -162,8 +162,11 @@ func _die() -> void:
 # round 4 (A2.6): the boss's telegraphs get a pale rim and a deep crimson fill (the orange fill vanished under the
 # orange Kilnwarden: boss dE vs telegraph fill >= 30)
 const TELE_FILL := Color(0.85, 0.10, 0.22)
+## round 5 (A1.4, eval 4: 05b red / orange share 14 %, slam disc ~830 px of solid stripes): fill alpha 0.35 so the
+## floor shows through; the pale 0.14 m rim stays at full strength.
+const TELE_FILL_A := 0.35
 func _mk_tele(_c: Color, shape := 0, half := Vector2.ONE) -> Material:
-	return FX.tele_mat(TELE_FILL, shape, half)
+	return FX.tele_mat(TELE_FILL, shape, half, 0.14, TELE_FILL_A)
 func _tele_cone(reach: float, _deg: int) -> void:
 	var pm := PrismMesh.new(); pm.size = Vector3(4.0, 0.05, reach)
 	_tele.mesh = pm; _tele.material_override = _mk_tele(Color(1,0.3,0.1), 1, Vector2(2.0, reach * 0.5))

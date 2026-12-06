@@ -47,7 +47,10 @@ var cur_music := ""
 ## (The 2D pool keeps plain steal-oldest: no enemy or boss calls it for tells any more.)
 const VOICES3D := 8
 const PRIORITY := ["tell", "bossphase"]
-const PAN_STRENGTH := 0.7
+## SOUND 4 asked for panning_strength 0.7, but Godot multiplies it by the project's audio/general/3d_panning_strength
+## (default 0.5): 0.7 gave only 3.7 dB left-over-right for a tell 8 m left (capture 6 Dec 08:08, target >= 4 dB).
+## 1.0 x 0.5 = 0.5 effective -> about 6 dB (R = 1 - 0.5 of L at 90 degrees).
+const PAN_STRENGTH := 1.0
 var _players3d: Array[AudioStreamPlayer3D] = []
 var _voice_name := {}    # AudioStreamPlayer / AudioStreamPlayer3D -> name of the sound it plays
 var _listener: AudioListener3D

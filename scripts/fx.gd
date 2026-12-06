@@ -135,7 +135,9 @@ static func flame(c := Color(1.0, 0.5, 0.15), size := 1.0) -> CPUParticles3D:
 ## Round 4 (spec A2.6): optional pale rim (#ffe9b0) along the shape's edge so the boss's telegraph reads against an
 ## orange boss: shape 1 = box / prism footprint (half = half-extents x, z in metres), shape 2 = disc (half.x =
 ## radius). rim_w 0.14 m = 9.8 px across, 4.9 px on edges that run away from the camera (>= 4 px).
-static func tele_mat(c := Color(1.0, 0.25, 0.1), shape := 0, half := Vector2.ONE, rim_w := 0.14) -> ShaderMaterial:
+## round 5 (A1.4): `fill_a` is the alpha of the striped fill only (the rim stays at 1.0); the boss passes 0.35 so the
+## floor pattern shows through its slam disc. Default 1.0 keeps every other telegraph as it was.
+static func tele_mat(c := Color(1.0, 0.25, 0.1), shape := 0, half := Vector2.ONE, rim_w := 0.14, fill_a := 1.0) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
@@ -145,6 +147,7 @@ uniform vec4 rim_col : source_color = vec4(1.0, 0.914, 0.69, 1.0);
 uniform int shape = 0;
 uniform vec2 half_ext = vec2(1.0, 1.0);
 uniform float rim_w = 0.14;
+uniform float fill_a = 1.0;
 varying vec3 wp;
 varying vec2 lp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; lp = VERTEX.xz; }
@@ -155,9 +158,10 @@ void fragment() {
 	float d = 1e3;
 	if (shape == 1) d = min(half_ext.x - abs(lp.x), half_ext.y - abs(lp.y));
 	else if (shape == 2) d = half_ext.x - length(lp);
-	if (shape > 0 && d < rim_w) c = rim_col.rgb * 0.85;
+	float a = fill_a;
+	if (shape > 0 && d < rim_w) { c = rim_col.rgb * 0.85; a = 1.0; }
 	ALBEDO = c;
-	ALPHA = 1.0;
+	ALPHA = a;
 }
 """
 	var m := ShaderMaterial.new()
@@ -166,6 +170,7 @@ void fragment() {
 	m.set_shader_parameter("shape", shape)
 	m.set_shader_parameter("half_ext", half)
 	m.set_shader_parameter("rim_w", rim_w)
+	m.set_shader_parameter("fill_a", fill_a)
 	return m
 
 ## Round 4 (spec A1.4): hit spark: a 4-point star with diagonal glints, drawn over everything, billboarded.
