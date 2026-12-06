@@ -25,6 +25,8 @@ var rooted_t := 0.0
 var slow_t := 0.0
 var umbra := false
 var blind_t := 0.0
+var scorch_max := Status.SCORCH_T   # round 6 A1.1: full duration of the current Scorch / root (icon arc)
+var rooted_max := Status.BLOOM_ROOT_T
 
 # AI timing
 var state := "idle"         # idle / wind / strike / cd
@@ -54,7 +56,7 @@ func configure(k: String) -> void:
 	hp = maxhp
 	armour = armour_max
 	if k == "boreas": pass
-	if k == "elite" or kind == "brute": rime_cap = 6
+	rime_cap = Status.RIME_CAP_BIG if (k == "elite" or kind == "brute") else Status.RIME_CAP   # round 6: numbers in status.gd
 
 func _ready() -> void:
 	add_to_group("enemy")
@@ -95,7 +97,7 @@ func _physics_process(delta: float) -> void:
 
 	var move_scale := 1.0
 	if frozen or rooted_t > 0.0: move_scale = 0.0
-	elif slow_t > 0.0: move_scale = 0.5
+	elif slow_t > 0.0: move_scale = Status.RIME_HIT_SLOW
 	move_scale *= _rime_slow()
 
 	cd = max(0.0, cd - delta)
@@ -108,7 +110,7 @@ func _physics_process(delta: float) -> void:
 
 func _rime_slow() -> float:
 	if frozen: return 0.0
-	return clamp(1.0 - 0.08 * rime, 0.4, 1.0)
+	return clamp(1.0 - Status.RIME_SLOW_PER_STACK * rime, Status.RIME_SLOW_FLOOR, 1.0)
 
 func _ai_idle(dist: float, dirn: Vector3, ms: float, _delta: float) -> void:
 	var want := 0.0
@@ -236,36 +238,47 @@ func _show_telegraph() -> void:
 
 # ---------- status ----------
 func apply_status(god: String, stacks: int) -> void:
+	var before := Status.active_on(self).map(func(x): return x.id)
+	_apply_status(god, stacks)
+	# round 6 (spec A1.2): tell the HUD which statuses just landed (it shows each one's explainer once per run)
+	if alive and is_inside_tree():
+		for st in Status.active_on(self):
+			if not before.has(st.id): get_tree().call_group("hud", "status_landed", String(st.id))
+
+func _apply_status(god: String, stacks: int) -> void:
 	match god:
 		"boreas":
 			rime += stacks
 			if rime >= _rime_cap_now() and not frozen:
 				frozen = true
-			slow_t = 2.0
+			slow_t = Status.RIME_HIT_SLOW_T
 		"hephaestus":
 			scorch_dps = max(scorch_dps, _scorch_dps())
-			scorch_t = max(scorch_t, 3.0)
+			if scorch_t <= 0.0 or Status.SCORCH_T >= scorch_t: scorch_max = Status.SCORCH_T
+			scorch_t = max(scorch_t, Status.SCORCH_T)
 			_flash(Color(1,0.4,0.1), 0.2)
 		"demeter":
-			if randf() < 0.9:
-				rooted_t = max(rooted_t, _root_time())
+			if randf() < Status.BLOOM_CHANCE:
+				var rt := _root_time()
+				if rt >= rooted_t: rooted_max = rt
+				rooted_t = max(rooted_t, rt)
 			_flash(Color(0.4,1,0.3), 0.2)
 		"nyx":
 			umbra = true
 			if Game.boons.get("cast",{}).get("id","")=="N3":
-				blind_t = 3.0
+				blind_t = Status.BLIND_T
 
 func _rime_cap_now() -> int:
 	var cap := rime_cap
 	for p in Game.passives:
-		if p.id == "B8": cap = 8
+		if p.id == "B8": cap = Status.RIME_CAP_DEEP
 	return cap
 
 func _scorch_dps() -> float:
-	return Game.boon_val("attack", 6.0) if Game.boons.get("attack",{}).get("id","")=="H1" else 6.0
+	return Game.boon_val("attack", Status.SCORCH_DPS) if Game.boons.get("attack",{}).get("id","")=="H1" else Status.SCORCH_DPS
 
 func _root_time() -> float:
-	return Game.boon_val("attack", 0.6) if Game.boons.get("attack",{}).get("id","")=="D1" else 0.6
+	return Game.boon_val("attack", Status.BLOOM_ROOT_T) if Game.boons.get("attack",{}).get("id","")=="D1" else Status.BLOOM_ROOT_T
 
 func _tick_status(delta: float) -> void:
 	rooted_t = max(0.0, rooted_t - delta)
@@ -296,7 +309,7 @@ func take_hit(amount: float, dir: Vector3, heavy: bool, crit: bool, source: Node
 	# Deep Roots / Overfire amplifiers
 	if rooted_t > 0.0 and _has_passive("D7"): amount *= 1.2
 	if scorch_t > 0.0 and _has_passive("H8"): amount *= 1.15
-	if umbra and crit and _has_passive("N6"): amount *= 1.3
+	if umbra and crit and _has_passive("N6"): amount *= 1.0 + Status.UMBRA_N6_CRIT
 	var shatter := false
 	if frozen and (heavy or crit):
 		shatter = true
@@ -324,17 +337,17 @@ func _apply_dmg_raw(amount: float, crit: bool) -> void:
 	if shown >= 1.0:
 		var dn = preload("res://scripts/damage_number.gd").new()
 		get_parent().add_child(dn)
-		dn.show_num(shown, global_position + Vector3(0, float(NUM_BAR_H.get(kind, 1.9)), 0), crit, _hit_heavy, _dn_burst)
+		dn.show_num(shown, global_position + Vector3(0, float(NUM_BAR_H.get(kind, 1.9)), 0), crit, _hit_heavy, _dn_burst, self)
 	if hp <= 0.0 and alive:
 		_die(null)
 
 func _shatter(source: Node) -> void:
 	Save.bump("rime_shatter", 1)
-	var bonus := 1.4 if _has_passive("B6") else 1.0
+	var bonus := Status.SHATTER_B6 if _has_passive("B6") else 1.0
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if e == self or not is_instance_valid(e): continue
-		if e.global_position.distance_to(global_position) < 2.4:
-			e._apply_dmg_raw(20.0 * bonus, false)
+		if e.global_position.distance_to(global_position) < Status.SHATTER_R:
+			e._apply_dmg_raw(Status.SHATTER_DMG * bonus, false)
 			if _has_passive("B6"): e.apply_status("boreas", 2)
 	Juice.shake(0.06, 0.15)
 	Audio.play_at("shatter", global_position)
@@ -344,11 +357,11 @@ func _die(source: Node) -> void:
 	alive = false
 	# Scorch death explosion
 	if scorch_t > 0.0:
-		var pct := 0.3 + (0.5 if _has_passive("H6") else 0.0)
+		var pct := Status.SCORCH_BURST_H6 if _has_passive("H6") else Status.SCORCH_BURST   # round 6: was (0.3 + 0.5 H6) x 0.5
 		for e in get_tree().get_nodes_in_group("enemy"):
 			if e == self or not is_instance_valid(e): continue
-			if e.global_position.distance_to(global_position) < 2.2:
-				e._apply_dmg_raw(maxhp * pct * 0.5, false)
+			if e.global_position.distance_to(global_position) < Status.SCORCH_BURST_R:
+				e._apply_dmg_raw(maxhp * pct, false)
 		Audio.play_at("explode", global_position)
 		Juice.shake(0.05, 0.12)
 	# Nyx refund dash on umbra kill

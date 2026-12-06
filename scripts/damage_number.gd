@@ -28,14 +28,38 @@ var t := 0.0
 var label: Label3D
 var _stack = null              # the target's burst array (shared with the other numbers of that target)
 var glyph_px := 35.0           # digit height at 1080p
+var _hud = null                # round 6 (spec A2): the HUD layer; numbers hide while one of its modals is open
+var target = null              # round 6 (A1.1): the enemy hit; while it carries a status the stack sits above the icons
+var _row := 0.0                # m: current lift above the target's status-icon row (eased)
+const ICON_ROW_PX := 40.0      # icon row on top of the bar: 4 px gap + 26 px disc (x1.25 pulse when frozen) + margin
 
 func _ready() -> void:
 	add_to_group("damage_number")
+	_hud = get_tree().get_first_node_in_group("hud")
+
+## round 6 (spec A2, QA 5 bug 8): a number never shows over a menu (boon screen, shop, Fate Gate, pause ...)
+func _modal_up() -> bool:
+	if _hud == null or not is_instance_valid(_hud): return false
+	var m = _hud.get("modal")
+	return m != null and is_instance_valid(m)
+
+## round 6 (spec A2): the number's glyph box on screen (viewport px), for the bar fade in ui.gd and the checks
+func screen_box(cam: Camera3D) -> Rect2:
+	if label == null or cam == null or cam.is_position_behind(global_position): return Rect2()
+	var c := cam.unproject_position(global_position)
+	var k := float(get_viewport().get_visible_rect().size.y) / 1080.0
+	var h := glyph_px * k
+	var w := h * 0.62 * float(maxi(1, label.text.length())) + 4.0 * k
+	return Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h)
 
 ## amount / pos as before; heavy = third swing, dash strike, special (bigger); crit = backstab (biggest, orange).
 ## pos = the top of the target's health bar (world). burst: the target's list (enemy.gd / kilnwarden.gd keep it):
 ## [state dict, oldest number, ..., newest number]; the dict holds the side toggle.
-func show_num(amount: float, pos: Vector3, crit: bool, heavy := false, burst = null) -> void:
+func show_num(amount: float, pos: Vector3, crit: bool, heavy := false, burst = null, tgt = null) -> void:
+	target = tgt
+	_row = _row_goal()
+	if _hud == null and is_inside_tree(): _hud = get_tree().get_first_node_in_group("hud")
+	visible = not _modal_up()
 	drift = randf_range(-0.06, 0.06)   # one global randf per number, as before (the fixed-seed test run stays aligned)
 	var l := Label3D.new()
 	l.text = str(int(round(amount)))
@@ -74,8 +98,14 @@ func show_num(amount: float, pos: Vector3, crit: bool, heavy := false, burst = n
 		burst.append(self)
 		_stack = burst
 	side = right * SIDE_OFF * sgn
-	position = anchor + side
+	position = anchor + side + Vector3(0, _row, 0)
 	_layout(0.0)
+
+## round 6 (A1.1): how far above the bar the stack starts: clear of the status icons while the target has any
+func _row_goal() -> float:
+	if target == null or not is_instance_valid(target): return _row
+	if not bool(target.get("alive")): return _row
+	return ICON_ROW_PX / PX_PER_M_Y if not Status.active_on(target).is_empty() else 0.0
 
 ## the newest number of the stack lays the whole stack out (older ones keep >= STACK_STEP above the one below)
 func _layout(dt: float) -> void:
@@ -100,10 +130,12 @@ func _process(dt: float) -> void:
 	lift += (_lift_goal - lift) * minf(1.0, dt * PUSH_RATE)
 	var k := clampf(t / LIFE, 0.0, 1.0)
 	var e := 1.0 - pow(1.0 - k, 3.0)
-	position = anchor + side + Vector3(drift * e, _natural() + lift, 0.0)
+	_row += (_row_goal() - _row) * minf(1.0, dt * PUSH_RATE)
+	position = anchor + side + Vector3(drift * e, _natural() + lift + _row, 0.0)
 	# fully opaque for the first 0.4 s (>= 0.6 s readable), then fades out
 	if label:
 		var a := 1.0 - clampf((t - 0.4) / 0.4, 0.0, 1.0)
 		label.modulate.a = a
 		label.outline_modulate.a = a
+	visible = not _modal_up()
 	if t >= LIFE: queue_free()
