@@ -576,6 +576,7 @@ func _run() -> void:
 	var hud_shot_done := false
 	var shop_shot_done := false
 	var doors_seen := 0; var doors_carded := 0
+	var doors_fight := 0; var doors_listed := 0; var doors_walked := false   # round 5 (M3)
 	var guard := 0
 	while run.idx < run.stops.size() - 1 and guard < 600:   # round 5: the receive moment (1.6 s) adds loop turns
 		guard += 1
@@ -585,8 +586,16 @@ func _run() -> void:
 				doors_seen += 1
 				if main.ui.dlg_box.visible: doors_carded += 1
 				var pick := _pick_boon_door(run)
-				if run.pending_doors[pick].get("type","") == "continue": run.take_continue()
-				else: run.choose_door(pick)
+				var fight_room: bool = String(run.stops[run.idx].type) in ["combat", "elite"]
+				if fight_room:
+					doors_fight += 1
+					if main.ui._modal_name == "doors": doors_listed += 1
+				if fight_room and not doors_walked:
+					doors_walked = true
+					await _doors_walk_and_pick(run, pick)   # round 5 (M3): walk to the lit door, E picks it
+				elif run.awaiting == "doors":
+					if run.pending_doors[pick].get("type","") == "continue": run.take_continue()
+					else: run.choose_door(pick)
 				await _wait(3)
 				if run.awaiting == "boons":
 					await _shot("03_boon")
@@ -636,6 +645,8 @@ func _run() -> void:
 					await _wait(4)
 
 	_ok(doors_seen > 0 and doors_carded == 0, "doors: no talk card (%d door screens, %d with a card)" % [doors_seen, doors_carded])
+	_ok(doors_fight > 0 and doors_listed == 0, "no 'Choose a Door' list on a fight room (%d fight-room door offers, %d with the list)" % [doors_fight, doors_listed])
+	_ok(doors_walked, "the doors were walked to at least once on the route")
 	# ---- boss ----
 	_ok(run.idx == run.stops.size() - 1, "reached the final room (idx %d)" % run.idx)
 	await _wait(6)
@@ -989,6 +1000,106 @@ func _boss_fight_shot(run, boss) -> void:
 	if not done:
 		print("NOTE 05b_bossfight timed out"); await _shot("05b_bossfight")
 	if is_instance_valid(p): p.invuln = 0.0
+
+## Round 5 (spec 5 M3): the first fight-room door offer is checked on the real route: as many lit doors as choices,
+## the edge chevron while none is in frame, the 02e_doors frame (hero 4 m south of the centre door), then the hero
+## walks to the picked door with held movement keys and E (a real input event) picks it.
+func _doors_walk_and_pick(run, pick: int) -> void:
+	var lit: Array = run.lit_doors()
+	var want: Array = [[1], [0, 2], [0, 1, 2]][clampi(run.pending_doors.size(), 1, 3) - 1]
+	var idxs := []
+	for d in lit: idxs.append(d.index)
+	_ok(lit.size() == run.pending_doors.size() and idxs == want, "doors: %d lit = %d choices (doors %s)" % [lit.size(), run.pending_doors.size(), str(idxs)])
+	var hero = run.player
+	var cam := get_viewport().get_camera_3d()
+	var L: Dictionary = main.ui.door_layout()
+	var on := 0
+	for e in L.doors:
+		if e.on_screen: on += 1
+	var ch: Dictionary = L.chevron
+	_ok(on > 0 or (not ch.is_empty() and float(ch.size) >= 28.0 and String(ch.text) == "Doors"),
+		"doors: from where the fight ended (%s) %d lit door(s) in frame, chevron %s" % [str(Vector2(hero.global_position.x, hero.global_position.z).round()), on,
+		("none" if ch.is_empty() else "%d px at %s" % [int(ch.size), str(Vector2(ch.pos).round())])])
+	# from the spawn point (south edge) no door is in frame: the chevron at the frame edge must point north to them
+	var centre = run.doors[1]
+	hero.global_position = Vector3(0, 0, run.ROOM * 0.5 - 2.0)
+	await _wait(60)
+	var Ls: Dictionary = main.ui.door_layout()
+	var on_s := 0
+	for e in Ls.doors:
+		if e.on_screen: on_s += 1
+	var cs: Dictionary = Ls.chevron
+	var vr := get_viewport().get_visible_rect()
+	var up_ok := false
+	if not cs.is_empty():
+		var cp: Vector2 = cs.pos
+		var to_door: Vector2 = cam.unproject_position(centre.gate.global_position) - vr.size * 0.5
+		up_ok = Vector2(cs.dir).dot(to_door.normalized()) > 0.8 and (cp.y < 120.0 or cp.x > vr.size.x - 120.0 or cp.x < 120.0)
+	_ok(on_s == 0 and not cs.is_empty() and float(cs.size) >= 28.0 and String(cs.text) == "Doors" and up_ok,
+		"doors: from the spawn point none in frame -> chevron %s + 'Doors' at the frame edge pointing to them" % ("none" if cs.is_empty() else "%d px at %s" % [int(cs.size), str(Vector2(cs.pos).round())]))
+	# the 02e frame: hero 4 m south of the centre door's threshold line
+	hero.global_position = Vector3(centre.gate.global_position.x, 0, centre.gate.global_position.z + 4.0)
+	await _wait(60)
+	L = main.ui.door_layout()
+	var hr := _screen_rect(cam, hero)
+	var scr := get_viewport().get_visible_rect()   # 1920x1080 in a real window (the headless viewport is 1920x1920)
+	var ok: bool = L.doors.size() == lit.size() and scr.encloses(hr) and L.chevron.is_empty()
+	var info := []
+	var labels := []
+	for e in L.doors:
+		var dp: Rect2 = e.door_px; var em: Rect2 = e.emblem; var lb: Rect2 = e.label
+		ok = ok and e.on_screen and scr.encloses(lb) and dp.size.y >= 150.0 and em.size.x >= 64.0 * 0.95 and main.ui.DOOR_LABEL_PX >= 21
+		info.append("%s door %dpx emblem %dpx label '%s' %s" % [e.type, int(dp.size.y), int(em.size.x), e.text, str(lb.position.round())])
+		labels.append(lb)
+	var gap := 1e9
+	for i in labels.size():
+		for j in range(i + 1, labels.size()):
+			var a: Rect2 = labels[i]; var b: Rect2 = labels[j]
+			var gx: float = max(b.position.x - a.end.x, a.position.x - b.end.x)
+			var gy: float = max(b.position.y - a.end.y, a.position.y - b.end.y)
+			gap = min(gap, max(gx, gy))
+	ok = ok and (labels.size() < 2 or gap >= 40.0)
+	_ok(ok, "02e doors frame: hero %s, %s, label glyphs %d px, nearest labels %d px apart" % [str(hr.position.round()), "; ".join(info), main.ui.DOOR_LABEL_PX, int(min(gap, 9999.0))])
+	await _shot("02e_doors")
+	# walk to the picked door (held W/A/S/D, steered every frame), then E
+	var target = null
+	for d in lit:
+		if d.pick == pick: target = d
+	if target == null: target = lit[0]
+	var walked := await _walk_until(hero, target.threshold(), func(): return target.near(hero.global_position), 420)
+	await _wait(3)
+	var prompt := String(main.ui.prompt_lbl.text)
+	_ok(walked and prompt.begins_with("E — "), "door prompt near the lit door: '%s'" % prompt)
+	var before: String = run.awaiting
+	var rtype := String(target.reward.get("type", "?"))
+	await _tap(KEY_E)
+	await _wait(2)
+	_ok(before == "doors" and run.awaiting != "doors" and lit.all(func(d): return not d.lit),
+		"door picked by walking + E (real input event): %s door -> awaiting '%s'" % [rtype, run.awaiting])
+	if run.awaiting == "doors":   # never stall the route on a failed walk
+		if run.pending_doors[pick].get("type","") == "continue": run.take_continue()
+		else: run.choose_door(pick)
+
+## Holds the movement keys that steer the hero toward `to` (the 45 deg camera turn undone), until `stop` is true.
+func _walk_until(hero, to: Vector3, stop: Callable, frames: int) -> bool:
+	var held := {}
+	var ok := false
+	for f in frames:
+		if stop.call():
+			ok = true
+			break
+		var dv := Vector2(to.x - hero.global_position.x, to.z - hero.global_position.z)
+		var inp := dv.normalized().rotated(deg_to_rad(45.0)) if dv.length() > 0.05 else Vector2.ZERO
+		var want := {KEY_D: inp.x > 0.38, KEY_A: inp.x < -0.38, KEY_S: inp.y > 0.38, KEY_W: inp.y < -0.38}
+		for kc in want:
+			if bool(want[kc]) != bool(held.get(kc, false)):
+				_key(kc, want[kc])
+				held[kc] = want[kc]
+		await _wait(1)
+	for kc in held:
+		if held[kc]: _key(kc, false)
+	await _wait(2)
+	return ok
 
 func _pick_boon_door(run) -> int:
 	for i in run.pending_doors.size():

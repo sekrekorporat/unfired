@@ -19,6 +19,13 @@ var awaiting := ""          # "", "doors", "boons", "receive", "shop", "surface"
 const RECEIVE_S := 1.6
 var _recv_tok := 0
 var pending_doors := []
+## Round 5 (spec 5 M3): the three reward doors of the current run room (scripts/door.gd), lit on clear
+const DoorT := preload("res://scripts/door.gd")
+const DOOR_SHORT := {"boon": "Boon", "heal": "+25 HP", "maxhp": "+15 Max HP", "grog": "Grog",
+	"shards": "Shards ×15", "embers": "Embers ×5", "continue": "Onward"}
+var doors := []
+var _door_prompt := ""
+var _door_was_talking := false
 var pending_boons := []
 var curse_left := 0
 var boss: Kilnwarden = null
@@ -86,6 +93,8 @@ func _clear_room() -> void:
 	for n in _room_nodes:
 		if is_instance_valid(n): n.queue_free()
 	_room_nodes.clear()
+	doors.clear()
+	_set_door_prompt("")
 	for grp in ["enemy","shard_drop","pickup","decoy"]:
 		for n in get_tree().get_nodes_in_group(grp):
 			if is_instance_valid(n): n.queue_free()
@@ -95,6 +104,16 @@ func _build_room(type: String) -> void:
 	var biome: String = Env.biome_for(idx, type)
 	for n in Env.build(world, type, biome, ROOM, idx * 7 + randi() % 1000):
 		_room_nodes.append(n)
+		# round 5 (M3.2): a gate frame tagged by env.gd becomes a reward door (dark until the room offers it)
+		if n is Node3D and n.has_meta("door"):
+			var d = DoorT.new()
+			d.index = int(n.get_meta("door")); d.gate = n
+			for c in n.get_children():
+				if c.is_in_group("exit_veil"): d.veil = c
+				elif c is OmniLight3D: d.light = c
+			doors.append(d)
+	doors.sort_custom(func(a, b): return a.index < b.index)
+	for d in doors: d.set_lit(false)
 	if player:
 		player.global_position = Vector3(0, 0, h - 2.0)
 
@@ -157,7 +176,7 @@ func _set_exit(open: bool) -> void:
 		(l as OmniLight3D).light_energy = 4.5 if open else 0.5
 
 func _room_cleared() -> void:
-	_set_exit(true)
+	if doors.size() < 3: _set_exit(true)   # round 5 (M3.2): with reward doors only the offered ones light up
 	Game.rooms_cleared += 1
 	Save.bump("rooms_lifetime", 1)
 	Audio.play("clear")
@@ -179,13 +198,59 @@ func _offer_doors() -> void:
 	var k := Game.boon_choices
 	k = clamp(k, 2, 3)
 	pending_doors = pool.slice(0, k)
-	if ui: ui.show_doors(pending_doors)
+	for pd in pending_doors: pd["short"] = DOOR_SHORT.get(pd.type, pd.label)
+	# round 5 (spec 5 M3.2): the choices are lit doors on the north wall, not a list; the hero walks to one
+	if not _light_doors() and ui: ui.show_doors(pending_doors)
+
+## Lights one door per pending choice (3 -> all, 2 -> the outer two, 1 -> the centre). False when the room has no
+## reward doors (the caller then falls back to the list).
+func _light_doors() -> bool:
+	if doors.size() < 3 or pending_doors.is_empty() or pending_doors.size() > 3: return false
+	var slots: Array = [[1], [0, 2], [0, 1, 2]][pending_doors.size() - 1]
+	for d in doors: d.set_lit(false)
+	for j in slots.size():
+		var d = doors[slots[j]]
+		d.reward = pending_doors[j]; d.pick = j
+		d.set_lit(true)
+	if ui and ui.has_method("hide_dialogue"):
+		ui.hide_dialogue()   # as the list did (round 4, QA 3 late S2): no stale talk card over the doors
+	_door_was_talking = false
+	return true
+
+func lit_doors() -> Array:
+	return doors.filter(func(d): return d.lit)
+
+func _unlight_doors() -> void:
+	for d in doors: d.set_lit(false)
+	_set_door_prompt("")
+
+func _set_door_prompt(t: String) -> void:
+	if t == _door_prompt: return
+	_door_prompt = t
+	if ui and ui.has_method("set_prompt"): ui.set_prompt(t)
+
+## Round 5 (spec 5 M3.4): near a lit door the prompt reads "E — <label>"; E (the hub's interact action) picks it.
+func _process(_dt: float) -> void:
+	if awaiting != "doors" or doors.is_empty() or player == null or not is_instance_valid(player):
+		if _door_prompt != "": _set_door_prompt("")
+		return
+	var near = null
+	for d in doors:
+		if d.near(player.global_position): near = d; break
+	_set_door_prompt("" if near == null else "E — %s" % String(near.reward.get("label", "")))
+	var talking: bool = ui != null and ui.get("dlg_box") != null and ui.dlg_box.visible
+	if near != null and Input.is_action_just_pressed("interact") and not talking and not _door_was_talking:
+		var j: int = near.pick
+		if String(near.reward.get("type", "")) == "continue": take_continue()
+		else: choose_door(j)
+	_door_was_talking = talking
 
 func choose_door(i: int) -> void:
 	if awaiting != "doors": return
 	if i < 0 or i >= pending_doors.size(): i = 0
 	var d = pending_doors[i]
 	awaiting = ""
+	_unlight_doors()
 	if ui: ui.hide_doors()
 	match d.type:
 		"boon": _offer_boons()
@@ -322,7 +387,7 @@ func shop_leave() -> void:
 	if awaiting != "shop": return
 	awaiting = ""
 	if ui: ui.hide_shop()
-	_advance()
+	_offer_continue()   # round 5 (M3.6): leave by the centre door ("Onward")
 
 func _open_heal() -> void:
 	awaiting = ""
@@ -346,15 +411,18 @@ func decide_fate(accept: bool) -> void:
 		var g = Data.GODS.keys()[randi()%4]
 		var bs = Data.boons_of(g).filter(func(b): return not _owned(b.id))
 		if bs.size() > 0: Game.add_boon(bs[randi()%bs.size()], "epic", 1)
-	_advance()
+	_offer_continue()   # round 5 (M3.6): leave by the centre door ("Onward")
 
 func _offer_continue() -> void:
 	awaiting = "doors"
-	pending_doors = [{"type":"continue","label":"Continue"}]
-	if ui: ui.show_doors(pending_doors)
+	pending_doors = [{"type":"continue","label":"Onward","short":"Onward"}]
+	# round 5 (spec 5 M3.6): the centre door lights with an "Onward" mark; rooms without reward doors keep the list
+	if not _light_doors() and ui: ui.show_doors(pending_doors)
 
 func take_continue() -> void:
+	if awaiting != "doors": return
 	awaiting = ""
+	_unlight_doors()
 	if ui: ui.hide_doors()
 	_advance()
 

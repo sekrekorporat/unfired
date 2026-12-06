@@ -33,6 +33,9 @@ const USE_R3 := false
 const BIOMES := BIOMES_R3 if USE_R3 else BIOMES_R4
 ## tools/tests can try a palette without editing the consts (tests/palette_probe.gd): biome name -> dictionary
 static var palette_override := {}
+## Round 5 (spec 5 M3.1): x of the three reward gates on the north wall of a run room
+const DOOR_X := [-7.0, 0.0, 7.0]
+
 static func pal(biome: String) -> Dictionary:
 	if palette_override.has(biome): return palette_override[biome]
 	return BIOMES.get(biome, BIOMES["kiln"])
@@ -156,6 +159,13 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(seed_v) + type + biome)
 	var h := size * 0.5
+	# round 5 (spec 5 M3.1): run rooms carry three reward gates on the north wall (x = -7, 0, +7); the hub and the
+	# boss room keep the single centre gate
+	var gates: Array = DOOR_X if not (type in ["hub", "boss"]) else [0.0]
+	var near_gate := func(t: float, r: float) -> bool:
+		for gx in gates:
+			if abs(t - float(gx)) < r: return true
+		return false
 	var add := func(n: Node3D, pos := Vector3.ZERO) -> Node3D:
 		parent.add_child(n); n.position = pos; nodes.append(n); return n
 	parent.get_tree().call_group("main", "apply_biome", B)
@@ -213,12 +223,12 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 		for i in n + 1:
 			var t := -h + i * (size / n)
 			var cp := Vector3(t, 0, -h - 0.35) if side == "n" else Vector3(-h - 0.35, 0, t)
-			if side == "n" and abs(t) < 1.6: continue   # gate opening
+			if side == "n" and (abs(t) < 1.6 or near_gate.call(t, 2.0)): continue   # gate openings (round 5: 2.0 m around each gate)
 			add.call(_column(stone_m, trim_m, 4.6, rng.randf() < 0.18, rng), cp)
 		# niches with glowing urns / banners between columns
 		for i in n:
 			var t := -h + (i + 0.5) * (size / n)
-			if side == "n" and abs(t) < 2.0: continue
+			if side == "n" and (abs(t) < 2.0 or near_gate.call(t, 2.2)): continue
 			var np := Vector3(t, 0, -h - 0.45) if side == "n" else Vector3(-h - 0.45, 0, t)
 			if rng.randf() < 0.5:
 				var ban := _banner(B, rng)
@@ -226,8 +236,13 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 				add.call(ban, np + Vector3(0, 2.0, 0))
 			else:
 				add.call(_urn_cluster(B, rng, 1), np + (Vector3(0, 0, 0.2) if side == "n" else Vector3(0.2, 0, 0)))
-	# exit gate (north centre)
-	add.call(_gate(B, stone_m, trim_m), Vector3(0, 0, -h - 0.5))
+	# exit gates (north wall): round 5 M3.1, three in a run room, each veil tagged with its index
+	for gi in gates.size():
+		var gn: Node3D = add.call(_gate(B, stone_m, trim_m), Vector3(float(gates[gi]), 0, -h - 0.5))
+		if gates.size() > 1:
+			gn.set_meta("door", gi)
+			for c in gn.get_children():
+				if c.is_in_group("exit_veil") or c.is_in_group("exit_light"): c.set_meta("door", gi)
 	# corner tower
 	add.call(_column(stone_m, trim_m, 6.5, false, rng, 0.75), Vector3(-h - 0.6, 0, -h - 0.6))
 
@@ -275,7 +290,7 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 		var t := rng.randf_range(-h + 1.6, h - 1.6)
 		var inset := rng.randf_range(0.5, 1.3)
 		var pos: Vector3 = [Vector3(t, 0, -h + inset), Vector3(-h + inset, 0, t), Vector3(t, 0, h - inset), Vector3(h - inset, 0, t)][edge]
-		if edge == 0 and abs(t) < 2.2: continue
+		if edge == 0 and (abs(t) < 2.2 or near_gate.call(t, 2.4)): continue
 		var r := rng.randf()
 		if r < 0.4: add.call(_urn_cluster(B, rng, rng.randi_range(1, 3)), pos)
 		elif r < 0.62: add.call(_broken_column(stone_m, trim_m, rng), pos)

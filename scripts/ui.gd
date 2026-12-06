@@ -387,6 +387,7 @@ func _build_hud() -> void:
 	# round 3 P2b: the boss name + bar sit ABOVE the conversation dim, so they never read dimmed
 	root.move_child(boss_box, -1)
 	_build_enemy_bars(root)
+	_build_door_marks(root)
 
 ## Round 3 P3: every enemy that has taken damage shows a 64x8 px health bar over its head
 ## (red fill on a dark track), drawn on the HUD so its size is fixed in screen pixels. Hidden with the
@@ -421,6 +422,168 @@ func _draw_enemy_bars() -> void:
 
 func _process(_dt: float) -> void:
 	if _ebars and _ebars.is_visible_in_tree(): _ebars.queue_redraw()
+	if _doormarks and _doormarks.is_visible_in_tree(): _doormarks.queue_redraw()
+
+# ---------------- round 5 (spec 5 M3.3 / M3.5): reward emblems over the lit doors ----------------
+var _doormarks: Control
+const DOOR_EMBLEM := 76.0      # px box of the drawn reward icon (>= 64)
+const DOOR_LABEL_PX := 26      # label glyph size (>= 21)
+const DOOR_CHEVRON := 40.0     # edge chevron size (>= 28)
+
+func _build_door_marks(root: Control) -> void:
+	_doormarks = Control.new()
+	_doormarks.name = "DoorMarks"
+	_doormarks.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_doormarks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_doormarks.draw.connect(_draw_door_marks)
+	root.add_child(_doormarks)
+	root.move_child(_doormarks, 1)
+
+func _run_node():
+	return get_tree().get_first_node_in_group("run")
+
+## Screen layout of the marks: one entry per lit door {door, text, emblem: Rect2, label: Rect2, door_px: Rect2,
+## on_screen}, plus the chevron when no lit door is in frame. Shared by the drawing and the test.
+func door_layout() -> Dictionary:
+	var out := {"doors": [], "chevron": {}}
+	var r = _run_node()
+	var cam := get_viewport().get_camera_3d()
+	if r == null or cam == null or not r.has_method("lit_doors") or String(r.get("awaiting")) != "doors": return out
+	var lit: Array = r.lit_doors()
+	if lit.is_empty(): return out
+	var pulse := 1.0 + 0.045 * sin(Time.get_ticks_msec() * 0.0035)   # <= 10 % swing
+	var scr := get_viewport().get_visible_rect().size   # the frame the marks must stay inside
+	var any_on := false
+	for d in lit:
+		var g: Vector3 = d.gate.global_position
+		if cam.is_position_behind(g): continue
+		# the door's own frame on screen: veil bottom / top corners and the lintel ends
+		var pts := [g + Vector3(-1.95, 0, 0.45), g + Vector3(1.95, 0, 0.45), g + Vector3(-1.95, 4.75, 0.45), g + Vector3(1.95, 4.75, 0.45),
+			g + Vector3(-1.95, 0, -0.45), g + Vector3(1.95, 4.75, -0.45)]
+		var lo := Vector2(1e9, 1e9); var hi := Vector2(-1e9, -1e9)
+		for q in pts:
+			var sp := cam.unproject_position(q)
+			lo = Vector2(min(lo.x, sp.x), min(lo.y, sp.y)); hi = Vector2(max(hi.x, sp.x), max(hi.y, sp.y))
+		var door_px := Rect2(lo, hi - lo)
+		var anchor := cam.unproject_position(g + Vector3(0, 4.75, 0.5))   # the lintel's top edge
+		var text := String(d.reward.get("short", d.reward.get("label", "")))
+		var tw := FONT_BOLD.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX).x
+		var lh := float(DOOR_LABEL_PX) * 1.25
+		var es := DOOR_EMBLEM * pulse
+		var stack_h := DOOR_EMBLEM + 6.0 + lh
+		var top := anchor.y - 10.0 - stack_h
+		if top < 8.0: top = 8.0          # near the top edge the marks slide down over the lintel, never off frame
+		var ec := Vector2(anchor.x, top + DOOR_EMBLEM * 0.5)
+		var emblem := Rect2(ec - Vector2(es, es) * 0.5, Vector2(es, es))
+		var label := Rect2(Vector2(anchor.x - tw * 0.5, top + DOOR_EMBLEM + 6.0), Vector2(tw, lh))
+		var on := Rect2(Vector2.ZERO, scr).encloses(emblem) and door_px.intersects(Rect2(Vector2.ZERO, scr))
+		any_on = any_on or on
+		out.doors.append({"door": d, "type": String(d.reward.get("type", "")), "text": text, "emblem": emblem,
+			"label": label, "door_px": door_px, "on_screen": on, "pulse": pulse})
+	if not any_on:
+		# the nearest lit door, as seen from the hero: a chevron at the frame edge points at it
+		var hero = r.get("player")
+		var best = null; var bd := 1e9
+		for d in lit:
+			var dd: float = (d.threshold() - hero.global_position).length() if hero and is_instance_valid(hero) else 0.0
+			if dd < bd: bd = dd; best = d
+		if best != null:
+			var tp := cam.unproject_position(best.gate.global_position + Vector3(0, 2.0, 0.5))
+			var c := scr * 0.5
+			var dir := (tp - c).normalized() if tp.distance_to(c) > 1.0 else Vector2.UP
+			var m := 70.0
+			var tx: float = INF if abs(dir.x) < 1e-4 else ((scr.x * 0.5 - m) / abs(dir.x))
+			var ty: float = INF if abs(dir.y) < 1e-4 else ((scr.y * 0.5 - m) / abs(dir.y))
+			var at: Vector2 = c + dir * min(tx, ty)
+			out.chevron = {"pos": at, "dir": dir, "size": DOOR_CHEVRON, "text": "Doors"}
+	return out
+
+func _draw_door_marks() -> void:
+	var L := door_layout()
+	var ci := _doormarks
+	for e in L.doors:
+		var a := 0.95 + 0.05 * (float(e.pulse) - 1.0) / 0.045   # alpha 0.90-1.00
+		var er: Rect2 = e.emblem
+		_draw_emblem(ci, String(e.type), er.get_center(), er.size.x * 0.5, a)
+		var lr: Rect2 = e.label
+		var base := Vector2(lr.position.x, lr.position.y + float(DOOR_LABEL_PX))
+		ci.draw_string_outline(FONT_BOLD, base, String(e.text), HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX, 7, Color(INK, 0.95))
+		ci.draw_string(FONT_BOLD, base, String(e.text), HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX, Color(GOLD_HI, a))
+	if not L.chevron.is_empty():
+		var ch: Dictionary = L.chevron
+		var p: Vector2 = ch.pos; var dv: Vector2 = ch.dir; var sz: float = ch.size
+		var nrm := Vector2(-dv.y, dv.x)
+		var tip := p + dv * sz * 0.5
+		var tri := PackedVector2Array([tip, p - dv * sz * 0.5 + nrm * sz * 0.55, p - dv * sz * 0.15, p - dv * sz * 0.5 - nrm * sz * 0.55])
+		var ol := PackedVector2Array(tri)
+		ol.append(tri[0])
+		ci.draw_polyline(ol, INK, 7.0, true)
+		ci.draw_colored_polygon(tri, GOLD_HI)
+		var tw := FONT_BOLD.get_string_size("Doors", HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX).x
+		var lp := p - dv * (sz * 0.5 + 26.0) - Vector2(tw * 0.5, -float(DOOR_LABEL_PX) * 0.35)
+		var vs := get_viewport().get_visible_rect().size
+		lp.x = clampf(lp.x, 8.0, vs.x - tw - 8.0); lp.y = clampf(lp.y, float(DOOR_LABEL_PX) + 4.0, vs.y - 8.0)
+		ci.draw_string_outline(FONT_BOLD, lp, "Doors", HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX, 7, INK)
+		ci.draw_string(FONT_BOLD, lp, "Doors", HORIZONTAL_ALIGNMENT_LEFT, -1, DOOR_LABEL_PX, GOLD_HI)
+
+func _epoly(ci: CanvasItem, c: Vector2, s: float, pts: Array, col: Color) -> void:
+	var pv := PackedVector2Array()
+	for q in pts: pv.append(c + Vector2(q[0], q[1]) * s)
+	ci.draw_colored_polygon(pv, col)
+
+## The reward marks, in the HUD icon style: a dark backing with a gold rim, a flat coloured symbol inside.
+## Boon uses the diamond of the boon cards.
+func _draw_emblem(ci: CanvasItem, kind: String, c: Vector2, s: float, a: float) -> void:
+	var rim := Color(GOLD, a); var dk := Color(0.07, 0.05, 0.05, 0.92 * a)
+	if kind == "boon":
+		var dia := [[0.0, -1.0], [1.0, 0.0], [0.0, 1.0], [-1.0, 0.0]]
+		_epoly(ci, c, s * 1.06, dia, Color(0, 0, 0, 0.9 * a))
+		_epoly(ci, c, s, dia, rim)
+		_epoly(ci, c, s * 0.86, dia, dk)
+		var st := []
+		for k in 16:
+			var an := -PI * 0.5 + k * PI / 8.0
+			var rr := 0.92 if k % 2 == 0 else 0.42
+			if k % 4 == 2: rr = 0.62
+			st.append([cos(an) * rr, sin(an) * rr])
+		_epoly(ci, c, s * 0.5, st, Color(GOLD_HI, a))
+		return
+	ci.draw_circle(c, s * 1.04, Color(0, 0, 0, 0.9 * a))
+	ci.draw_circle(c, s, rim)
+	ci.draw_circle(c, s * 0.86, dk)
+	var k := s * 0.62
+	match kind:
+		"heal":   # a red cross
+			var red := Color(0.90, 0.22, 0.18, a)
+			ci.draw_rect(Rect2(c - Vector2(k * 0.28, k * 0.9), Vector2(k * 0.56, k * 1.8)), red)
+			ci.draw_rect(Rect2(c - Vector2(k * 0.9, k * 0.28), Vector2(k * 1.8, k * 0.56)), red)
+		"maxhp":  # a heart with a gold plus
+			var hp := []
+			for i in 36:
+				var t := TAU * i / 36.0
+				hp.append([16.0 * pow(sin(t), 3) / 17.0, -(13.0 * cos(t) - 5.0 * cos(2 * t) - 2.0 * cos(3 * t) - cos(4 * t)) / 17.0 + 0.05])
+			_epoly(ci, c, k * 1.05, hp, Color(0.86, 0.18, 0.20, a))
+			ci.draw_rect(Rect2(c + Vector2(k * 0.5, -k * 1.05), Vector2(k * 0.22, k * 0.7)), Color(GOLD_HI, a))
+			ci.draw_rect(Rect2(c + Vector2(k * 0.26, -k * 0.81), Vector2(k * 0.7, k * 0.22)), Color(GOLD_HI, a))
+		"grog":   # a goblet
+			var am := Color(0.80, 0.48, 0.92, a)
+			_epoly(ci, c, k, [[-0.75, -0.85], [0.75, -0.85], [0.55, -0.1], [0.2, 0.2], [-0.2, 0.2], [-0.55, -0.1]], am)
+			ci.draw_rect(Rect2(c + Vector2(-k * 0.1, k * 0.15), Vector2(k * 0.2, k * 0.5)), am)
+			_epoly(ci, c, k, [[-0.5, 0.95], [0.5, 0.95], [0.3, 0.62], [-0.3, 0.62]], am)
+			ci.draw_line(c + Vector2(-k * 0.55, -k * 0.62), c + Vector2(k * 0.55, -k * 0.62), Color(GOLD_HI, a), 3.0, true)
+		"shards": # three crystals
+			var cy := Color(0.45, 0.85, 1.0, a)
+			_epoly(ci, c, k, [[0.0, -1.0], [0.32, -0.2], [0.0, 0.9], [-0.32, -0.2]], cy)
+			_epoly(ci, c, k, [[-0.55, -0.45], [-0.3, 0.1], [-0.5, 0.85], [-0.8, 0.1]], cy.darkened(0.2))
+			_epoly(ci, c, k, [[0.55, -0.45], [0.8, 0.1], [0.5, 0.85], [0.3, 0.1]], cy.darkened(0.2))
+		"embers": # a flame with a darker heart
+			_epoly(ci, c, k, [[0.05, -0.98], [0.3, -0.55], [0.55, -0.15], [0.6, 0.25], [0.45, 0.62], [0.15, 0.85], [-0.15, 0.85],
+				[-0.45, 0.62], [-0.6, 0.25], [-0.5, -0.1], [-0.3, 0.1], [-0.25, -0.35], [-0.05, -0.55]], Color(1.0, 0.55, 0.16, a))
+			_epoly(ci, c, k, [[0.0, -0.15], [0.22, 0.22], [0.28, 0.5], [0.1, 0.7], [-0.1, 0.7], [-0.28, 0.5], [-0.2, 0.2]], Color(0.62, 0.18, 0.06, a))
+		_:        # "continue" (Onward): two chevrons pointing up
+			for j in 2:
+				var y := -0.55 + j * 0.6
+				_epoly(ci, c, k, [[0.0, y - 0.38], [0.8, y + 0.3], [0.5, y + 0.3], [0.0, y - 0.06], [-0.5, y + 0.3], [-0.8, y + 0.3]], Color(GOLD_HI, a))
 
 func _build_dialogue(root: Control) -> void:
 	# Hades-style conversation: the scene dims from the bottom, the speaker's full-height
