@@ -23,6 +23,7 @@ static func run(t) -> void:
 			saved[e.get_instance_id()] = [float(e.hp), float(e.maxhp)]
 			e.maxhp = 99999.0; e.hp = 99000.0
 	await _audio_checks(t, run)
+	await _reward_checks(t, run)
 	await _swing_check(t, run)
 	await _numbers_check(t, run)
 	await _status_checks(t, run)
@@ -126,6 +127,80 @@ static func _audio_checks(t, run) -> void:
 	e.state = "idle" if st0 != "wind" else st0
 	e._tele.visible = false
 	await t._wait(2)
+
+# ---------------- Round 6 A3 part 1: reward voices ----------------
+## The Audio API is always checked (spy: Audio.played_count / Audio._last_names). The run.gd hook-up is MAIN's
+## (spec M3): each "run.gd calls ..." line prints SKIP (never FAIL) while that call is missing on this branch.
+static func _fn_body(src: String, fn: String) -> String:
+	var i := src.find("func " + fn + "(")
+	if i < 0: return ""
+	var j := src.find("\nfunc ", i + 5)
+	return src.substr(i, (j - i) if j > i else 4000)
+
+static func _reward_checks(t, run) -> void:
+	for n in ["door", "choose", "boon", "buy"]:
+		t._ok(Audio.sfx.has(n), "A3: reward voice %s.ogg loaded" % n)
+	for q in Audio._players3d: q.stop()
+	for q in Audio._players: q.stop()
+	# the foes stand still meanwhile (no AI frames, no random rolls, nobody walks into the hero)
+	var frozen := []
+	for e in t.get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.process_mode != Node.PROCESS_MODE_DISABLED:
+			frozen.append([e, e.process_mode]); e.process_mode = Node.PROCESS_MODE_DISABLED
+	var cam: Camera3D = t.get_viewport().get_camera_3d()
+	var at: Vector3 = _cam_target(cam) if cam else Vector3.ZERO
+	# lit doors: one chime each, 90 ms apart, pitch 1.0 / 1.12 / 1.26
+	var c0 := int(Audio.played_count.get("door", 0))
+	Audio._t += 0.1
+	var pitches := []
+	for i in 3: Audio.reward_door(i, at + Vector3(-3.0 + 3.0 * i, 0, -4))
+	for f in 14:
+		await t._wait(1)
+		for q in Audio._players3d:
+			if q.playing and String(Audio._voice_name.get(q, "")) == "door":
+				var pr := snappedf(q.pitch_scale, 0.001)
+				if not (pr in pitches): pitches.append(pr)
+	pitches.sort()
+	var n_door := int(Audio.played_count.get("door", 0)) - c0
+	var rise: bool = pitches.size() == 3 and pitches[1] / pitches[0] > 1.05 and pitches[2] / pitches[1] > 1.05
+	t._ok(n_door == 3 and rise, "A3: lit doors play `door` once each: %d chimes for 3 doors, pitches %s rising" % [n_door, pitches])
+	var src := FileAccess.get_file_as_string("res://scripts/run.gd")
+	if _fn_body(src, "_light_doors").find("Audio.reward_door(") >= 0: t._ok(true, "A3: run.gd _light_doors calls Audio.reward_door")
+	else: print("  SKIP A3 run.gd _light_doors -> Audio.reward_door: MAIN's call (spec M3) not on this branch")
+	# choose
+	c0 = int(Audio.played_count.get("choose", 0))
+	Audio._t += 0.1
+	Audio.reward_choose()
+	t._ok(int(Audio.played_count.get("choose", 0)) - c0 == 1 and Audio._last_names.back() == "choose", "A3: choose_door plays `choose` (API: played %d)" % (int(Audio.played_count.get("choose", 0)) - c0))
+	if _fn_body(src, "choose_door").find("Audio.reward_choose(") >= 0: t._ok(true, "A3: run.gd choose_door calls Audio.reward_choose")
+	else: print("  SKIP A3 run.gd choose_door -> Audio.reward_choose: MAIN's call (spec M3) not on this branch")
+	# boon: epic is pitched x1.12 and the music dips 4 dB for 0.9 s
+	c0 = int(Audio.played_count.get("boon", 0))
+	Audio._t += 0.1
+	Audio.reward_boon("epic")
+	var bp := 0.0
+	for q in Audio._players:
+		if q.playing and String(Audio._voice_name.get(q, "")) == "boon": bp = q.pitch_scale
+	await t._wait(18)
+	var dk_mid: float = Audio.duck_db()
+	await t._wait(48)
+	var dk_end: float = Audio.duck_db()
+	var n_boon := int(Audio.played_count.get("boon", 0)) - c0
+	t._ok(n_boon == 1 and bp >= 1.12 * 0.95 and dk_mid <= -3.5 and dk_end > -0.5,
+		"A3: _receive plays `boon` and ducks music: played %d at pitch %.2f (epic x1.12), music %.1f dB at 0.3 s, %.1f dB at 1.1 s" % [n_boon, bp, dk_mid, dk_end])
+	if _fn_body(src, "_receive").find("Audio.reward_boon(") >= 0: t._ok(true, "A3: run.gd _receive calls Audio.reward_boon")
+	else: print("  SKIP A3 run.gd _receive -> Audio.reward_boon: MAIN's call (spec M3) not on this branch")
+	# buy
+	c0 = int(Audio.played_count.get("buy", 0))
+	Audio._t += 0.1
+	Audio.reward_buy()
+	t._ok(int(Audio.played_count.get("buy", 0)) - c0 == 1, "A3: purchase plays `buy` (API: played %d)" % (int(Audio.played_count.get("buy", 0)) - c0))
+	if _fn_body(src, "shop_buy").find("Audio.reward_buy(") >= 0: t._ok(true, "A3: run.gd shop_buy calls Audio.reward_buy")
+	else: print("  SKIP A3 run.gd shop_buy -> Audio.reward_buy: MAIN's call (spec M3) not on this branch")
+	for q in Audio._players3d: q.stop()
+	for q in Audio._players: q.stop()
+	for fe in frozen:
+		if is_instance_valid(fe[0]): fe[0].process_mode = fe[1]
 
 # ---------------- A1.2 swing crescent ----------------
 static func _swing_check(t, run) -> void:

@@ -43,6 +43,10 @@ under `art/` and `audio/` is listed below with its source and licence (CC0, CC-B
   `tools/make_sfx.py` (NumPy → OGG). No samples, no third-party sounds.
   Round 5: `step1.ogg` / `step2.ogg` (footsteps) new, `heavy.ogg` re-made (70 Hz body + double crack);
   own work, same script.
+  Round 6: `door.ogg` (clay-bell chime, 660 Hz + 2.76x partial) = **own work**, `tools/make_sfx.py`.
+  Round 6: `choose.ogg` (low knock + rising 180→900 Hz tick) = **own work**, `tools/make_sfx.py`.
+  Round 6: `boon.ogg` (3-note rising bell arpeggio from 523 Hz + bell tail) = **own work**, `tools/make_sfx.py`.
+  Round 6: `buy.ogg` (two coin clinks, 2.2 kHz + 3.1 kHz) = **own work**, `tools/make_sfx.py`.
 - **Music** (`audio/music/hub.ogg`, `run.ogg`, `boss.ogg`) = generated for this project on
   5 Dec 2026 with **Stable Audio Open Small** (Stability AI),
   https://huggingface.co/stabilityai/stable-audio-open-small — **Stability AI Community License**

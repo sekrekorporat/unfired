@@ -55,6 +55,9 @@ var _players3d: Array[AudioStreamPlayer3D] = []
 var _voice_name := {}    # AudioStreamPlayer / AudioStreamPlayer3D -> name of the sound it plays
 var _listener: AudioListener3D
 var dropped := 0         # positional sounds dropped because every 3D voice held a priority sound
+## Round 6 (SOUND 5 part 1): every sound that really started, newest last (a spy for the side checks; capped)
+var _last_names: Array[String] = []
+var played_count := {}   # name -> how many times it started
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -191,7 +194,13 @@ func play(name: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	_started[p] = _t
 	_voice_name[p] = name
 	p.play()
+	_log_play(name)
 	if name in DUCK_ON: _duck()
+
+func _log_play(name: String) -> void:
+	_last_names.append(name)
+	if _last_names.size() > 64: _last_names.pop_front()
+	played_count[name] = int(played_count.get(name, 0)) + 1
 
 ## the listener takes the camera's orientation and stands where the camera's centre ray meets the floor (y = 0)
 func _follow_camera() -> void:
@@ -240,7 +249,51 @@ func play_at(name: String, pos: Vector3, pitch: float = 1.0, vol_db: float = 0.0
 	_started[p] = _t
 	_voice_name[p] = name
 	p.play()
+	_log_play(name)
 	if name in DUCK_ON: _duck()
+
+# ---- Round 6 (spec A3 part 1, SOUND 5): reward moments. Own-work voices door / choose / boon / buy (tools/make_sfx.py).
+const DOOR_STAGGER_S := 0.09
+const DOOR_PITCH := [1.0, 1.12, 1.26]
+const DOOR_DB := -8.0
+const CHOOSE_DB := -6.0
+const BOON_DB := 0.0
+const BOON_DUCK_DB := -4.0
+const BOON_DUCK_S := 0.9
+const BOON_PITCH := {"rare": 1.06, "epic": 1.12, "heroic": 1.12}
+const BUY_DB := -4.0
+
+## one clay-bell chime per lit door, 90 ms apart by index, rising in pitch, from the door itself
+func reward_door(index: int, pos: Vector3) -> void:
+	var pitch: float = DOOR_PITCH[clampi(index, 0, DOOR_PITCH.size() - 1)]
+	var go := func(): play_at("door", pos, pitch, DOOR_DB)
+	if index <= 0 or not is_inside_tree(): go.call(); return
+	get_tree().create_timer(DOOR_STAGGER_S * index, true, false, true).timeout.connect(go)
+
+## the hero picks a door: low knock + rising tick
+func reward_choose() -> void:
+	play("choose", 1.0, CHOOSE_DB)
+
+## a boon lands: rising 3-note sting (higher for rare / epic), the music dips 4 dB for 0.9 s under it
+func reward_boon(rarity: String = "common") -> void:
+	play("boon", float(BOON_PITCH.get(rarity, 1.0)), BOON_DB)
+	duck_for(BOON_DUCK_DB, BOON_DUCK_S)
+
+## a purchase went through: two coin clinks
+func reward_buy() -> void:
+	play("buy", 1.0, BUY_DB)
+
+## hold the music down by db for hold seconds (a longer, deeper duck than the hit duck)
+func duck_for(db: float, hold: float) -> void:
+	if _duck_fx == null: return
+	if _tw_duck: _tw_duck.kill()
+	_tw_duck = create_tween().set_ignore_time_scale(true)
+	_tw_duck.tween_method(func(d: float): _duck_fx.volume_db = d, _duck_fx.volume_db, db, 0.05)
+	_tw_duck.tween_interval(maxf(0.0, hold - 0.30))
+	_tw_duck.tween_method(func(d: float): _duck_fx.volume_db = d, db, 0.0, 0.25)
+
+func duck_db() -> float:
+	return _duck_fx.volume_db if _duck_fx else 0.0
 
 func busy_voices_3d() -> int:
 	var n := 0
