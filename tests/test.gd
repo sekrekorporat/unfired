@@ -41,6 +41,17 @@ func _ready() -> void:
 	_fast = _cap_ok and "--fast-shots" in OS.get_cmdline_user_args()
 	if _fast: RenderingServer.render_loop_enabled = false
 	Juice.disabled = true
+	# round 6 (spec 6 M0.3): the same 1920x1080 viewport headless and under xvfb (headless used to give 1920x1920, so a
+	# check that projects to the screen had two answers). The window is asked for 1920x1080; where the display server
+	# ignores that (headless), the stretch aspect is set to keep, which pins the visible rect to the 1920x1080 base.
+	get_window().size = Vector2i(1920, 1080)
+	if get_viewport().get_visible_rect().size != Vector2(1920, 1080):
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	await get_tree().process_frame
+	var vsz := get_viewport().get_visible_rect().size
+	print("viewport %dx%d" % [int(vsz.x), int(vsz.y)])
+	# round 6 (spec 6 M1.2): the scripted run is the SHORT run (8 stops, every plane once); the full run is 13 stops
+	preload("res://scripts/run.gd").default_short = true
 	main = preload("res://scripts/main.gd").new()
 	main.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(main)
@@ -554,8 +565,10 @@ func _run() -> void:
 	var run = main.run
 	_ok(run != null, "run started")
 	_ok(run.player != null, "run has a player")
+	await _plane_card_first(run)
 	_ok(_enemies() > 0, "first combat room spawned enemies (%d)" % _enemies())
 	await _shot("02_combat")
+	await _plane_shot_checks(run, "02g_plane1", 0)
 	await _number_stack_test(run)
 	await _swing_sound_test(run)
 	# round 4 M2.1: a boon taken while enemies are alive shows only a small top-right toast (no portrait)
@@ -590,9 +603,14 @@ func _run() -> void:
 			"doors":
 				await _wait(2)
 				doors_seen += 1
+				_note_stop(run)
 				if main.ui.dlg_box.visible: doors_carded += 1
-				var pick := _pick_boon_door(run)
 				var fight_room: bool = String(run.stops[run.idx].type) in ["combat", "elite"]
+				if fight_room and _boon_picks < 2 and _pick_boon_door(run) < 0 and run.pending_doors.size() > 0:
+					# round 6 (M0.1 lines need two boon screens on the 8-stop route): turn offer 0 into a boon door
+					print("NOTE test turned door offer 0 (%s) into a boon door (boon screens so far %d)" % [run.pending_doors[0].get("type", "?"), _boon_picks])
+					run.pending_doors[0]["type"] = "boon"; run.pending_doors[0]["label"] = "Boon (a god's gift)"; run.pending_doors[0]["short"] = "Boon"
+				var pick := maxi(0, _pick_boon_door(run))
 				if fight_room:
 					doors_fight += 1
 					if main.ui._modal_name == "doors": doors_listed += 1
@@ -609,15 +627,18 @@ func _run() -> void:
 					var c1 := _find_card_x()
 					if bp and is_instance_valid(bp) and bp.has_meta("opaque_right") and c1 > 0.0:
 						_ok(float(bp.get_meta("opaque_right")) <= c1 - 24.0, "boon screen: god's rightmost opaque pixel x %d, card 1 at x %d (gap >= 24)" % [int(bp.get_meta("opaque_right")), int(c1)])
-					if not boon_keys_done:
+					if _boon_picks == 0:
+						await _boon_by_click(run)   # round 6 (spec 6 M0.1): the first pick is a REAL mouse click on card 0
+					elif not boon_keys_done:
 						boon_keys_done = true
-						await _boon_by_keys(run)
+						await _boon_by_keys(run)    # the second by real keys (Right, Left, Enter)
+					_boon_picks += 1
 					if run.awaiting == "boons":
-						run.choose_boon(0)
+						run.choose_boon(0); await _wait(1)
 					await _receive_watch(run)
 					await _wait(3)
 			"boons":
-				run.choose_boon(0); await _receive_watch(run); await _wait(3)
+				run.choose_boon(0); await _wait(1); await _receive_watch(run); await _wait(3)
 			"receive", "line":
 				await _wait(6)   # round 5 (M2.1): the receive moment / an upgrade or duo line plays before the next room
 			"shop":
@@ -629,6 +650,7 @@ func _run() -> void:
 				if Game.obols >= 40: run.shop_buy(0)
 				run.shop_leave(); await _wait(3)
 			"fate":
+				_note_stop(run)
 				await _shot("04_fate")
 				run.decide_fate(true); await _wait(3)
 			"surface":
@@ -638,6 +660,11 @@ func _run() -> void:
 				if run.idx < run.stops.size() and run.stops[run.idx].type == "boss":
 					break
 				if _enemies() > 0:
+					_note_stop(run)
+					if run.stops[run.idx].get("biome", "") == "burnout" and not _plane2_done:
+						_plane2_done = true
+						await _wait(30)
+						await _plane_shot_checks(run, "02h_plane2", 1)
 					if not hud_shot_done and not Game.boons.is_empty():
 						hud_shot_done = true
 						await _wait(150)   # receive notice gone, enemies in
@@ -657,11 +684,20 @@ func _run() -> void:
 	_ok(doors_seen > 0 and doors_carded == 0, "doors: no talk card (%d door screens, %d with a card)" % [doors_seen, doors_carded])
 	_ok(doors_fight > 0 and doors_listed == 0, "no 'Choose a Door' list on a fight room (%d fight-room door offers, %d with the list)" % [doors_fight, doors_listed])
 	_ok(doors_walked, "the doors were walked to at least once on the route")
+	_ok(_click_ok and boon_keys_done, "boon picked by a real click (%s) / by Enter (%s) (boons +1 each)" % [_click_info, "done" if boon_keys_done else "no second boon screen"])
+	await _plane_route_checks(run)
 	# ---- boss ----
 	_ok(run.idx == run.stops.size() - 1, "reached the final room (idx %d)" % run.idx)
 	await _wait(6)
-	var boss = get_tree().get_first_node_in_group("boss")
+	_note_stop(run)
+	# round 6 (M1.3): the Kiln Mouth card holds first, the Kilnwarden steps in when its hold ends
+	var boss = null
+	for f in 300:
+		boss = get_tree().get_first_node_in_group("boss")
+		if boss != null and not run.card.active(): break
+		await _wait(1)
 	_ok(boss != null, "Kilnwarden spawned")
+	_ok(main.ui._modal_name == "", "no modal open when the boss room starts (modal '%s')" % main.ui._modal_name)
 	await _shot("05_boss")
 	await _boss_fight_shot(run, boss)
 	await _boss_bar_bark_check(run, boss)
@@ -701,6 +737,9 @@ func _run() -> void:
 	main.hub.begin_descent()
 	await _wait(8)
 	run = main.run
+	for f in 300:
+		if _enemies() > 0: break
+		await _wait(1)
 	_ok(run != null and _enemies() > 0, "second descent started")
 	# kill the player: several lethal hits (second-firing absorbs the first, invuln between)
 	for k in 5:
@@ -1047,8 +1086,13 @@ func _doors_walk_and_pick(run, pick: int) -> void:
 		up_ok = Vector2(cs.dir).dot(to_door.normalized()) > 0.8 and (cp.y < 120.0 or cp.x > vr.size.x - 120.0 or cp.x < 120.0)
 	_ok(on_s == 0 and not cs.is_empty() and float(cs.size) >= 28.0 and String(cs.text) == "Doors" and up_ok,
 		"doors: from the spawn point none in frame -> chevron %s + 'Doors' at the frame edge pointing to them" % ("none" if cs.is_empty() else "%d px at %s" % [int(cs.size), str(Vector2(cs.pos).round())]))
-	# the 02e frame: hero 4 m south of the centre door's threshold line
-	hero.global_position = Vector3(centre.gate.global_position.x, 0, centre.gate.global_position.z + 4.0)
+	# round 6 (spec 6 M2): 02j_doors_far from the spawn corner (south-west), then the veil-in-front-of-the-wall test
+	hero.global_position = Vector3(-run.ROOM * 0.5 + 2.5, 0, run.ROOM * 0.5 - 2.5)
+	await _wait(60)
+	await _shot("02j_doors_far")
+	_veil_ray_test(run)
+	# the 02e frame: hero 3 m south of the centre door's threshold line (round 6: was 4 m)
+	hero.global_position = Vector3(centre.gate.global_position.x, 0, centre.gate.global_position.z + 3.0)
 	await _wait(60)
 	L = main.ui.door_layout()
 	var hr := _screen_rect(cam, hero)
@@ -1125,7 +1169,130 @@ func _find_card_x() -> float:
 func _pick_boon_door(run) -> int:
 	for i in run.pending_doors.size():
 		if run.pending_doors[i].get("type","") == "boon": return i
-	return 0
+	return -1
+
+# ---------------- round 6: boon by click, plane cards, plane shots, door veils ----------------
+var _boon_picks := 0
+var _click_ok := false
+var _click_info := "no boon screen"
+var _plane2_done := false
+var _labels := {}          # stop idx -> room label text seen on the route
+var _card_full_alive := 0  # frames with a card at full alpha while an enemy was alive
+
+## (M0.1) the first boon screen: a real left click (motion + press + release events) on card 0; the pick runs a frame later
+func _boon_by_click(run) -> void:
+	await _wait(3)
+	var n0: int = Game.boons.size() + Game.passives.size()
+	var card0: Button = null
+	var stack: Array = [main.ui]
+	while not stack.is_empty():
+		var n = stack.pop_back()
+		if n is Button and (n as Control).is_visible_in_tree() and n.get_parent() is VBoxContainer and (n as Control).size.x > 900.0:
+			if card0 == null or (n as Control).get_global_rect().position.y < card0.get_global_rect().position.y: card0 = n
+		for c in n.get_children(): stack.append(c)
+	if card0 == null:
+		_click_info = "no card found"; return
+	await _click(card0)
+	await _wait(3)
+	var n1: int = Game.boons.size() + Game.passives.size()
+	_click_ok = n1 == n0 + 1 and main.ui._modal_name != "boons"
+	_click_info = "boons %d -> %d, awaiting '%s'" % [n0, n1, run.awaiting]
+
+func _note_stop(run) -> void:
+	if run == null or run.idx < 0: return
+	if not _labels.has(run.idx): _labels[run.idx] = String(main.ui.room_lbl.text)
+
+## (M1.3) the first room's card: shot 02i_card at full alpha, no enemy alive while it is full, gone within 3.6 s
+func _plane_card_first(run) -> void:
+	var c = run.card
+	var full_seen := false; var shot_done := false; var gone_at := -1
+	for f in 300:
+		if c.at_full():
+			full_seen = true
+			if _alive_enemies() > 0: _card_full_alive += 1
+			if not shot_done and c.t >= c.FADE_IN + 0.5:
+				shot_done = true
+				await _shot("02i_card")
+				var l1: Label = c._l1; var l2: Label = c._l2
+				var r1 := l1.get_global_rect(); var r2 := l2.get_global_rect()
+				print("CARDBOX title %d,%d,%d,%d font %d | line %d,%d,%d,%d font %d" % [int(r1.position.x), int(r1.position.y), int(r1.size.x), int(r1.size.y),
+					l1.get_theme_font_size("font_size"), int(r2.position.x), int(r2.position.y), int(r2.size.x), int(r2.size.y), l2.get_theme_font_size("font_size")])
+		if not c.active():
+			gone_at = f; break
+		await _wait(1)
+	_note_stop(run)
+	_ok(full_seen and shot_done and gone_at > 0 and gone_at <= 216, "plane card on room 1: '%s' / '%s', gone after %d frames (<= 3.6 s = 216)" % [c.last_lines[0] if c.last_lines.size() else "", c.last_lines[1] if c.last_lines.size() > 1 else "", gone_at])
+
+## (M1.5) plane shot: same camera, 3+ enemies; racks (plane I) or crack lines (plane II) counted in frame
+func _plane_shot_checks(run, shot: String, plane: int) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var vr := get_viewport().get_visible_rect()
+	var info := ""
+	var ok := true
+	if plane == 1:
+		var lines := get_tree().get_nodes_in_group("crack_line")
+		if lines.size() > 0: lines[0].set_phase_ramp(1.1)   # the frame just before a snap
+		await _wait(1)
+		var vis := 0; var hot := 0
+		for l in lines:
+			if cam and vr.has_point(cam.unproject_position(l.global_position)) and not cam.is_position_behind(l.global_position): vis += 1
+			if float(l.energy) >= 1.5: hot += 1
+		ok = vis >= 3 and hot >= 1
+		info = "%d crack lines, %d in frame, %d at energy >= 1.5" % [lines.size(), vis, hot]
+	else:
+		var racks := get_tree().get_nodes_in_group("drying_rack")
+		var vis := 0
+		var pts := []
+		for r in racks:
+			# a rack counts when its bottom shelf with its pots (0.5 m) is in the frame
+			var p: Vector3 = r.global_position + Vector3(0, 0.5, 0)
+			var sp := cam.unproject_position(p) if cam else Vector2(-1, -1)
+			pts.append("%d,%d" % [int(sp.x), int(sp.y)])
+			if cam and vr.has_point(sp) and not cam.is_position_behind(p): vis += 1
+		ok = vis >= 4
+		info = "%d racks, %d in frame (bottom shelves at %s)" % [racks.size(), vis, " ".join(pts)]
+	await _shot(shot)
+	var b: String = run.stops[run.idx].get("biome", "?")
+	_ok(ok and b == ["greenware", "burnout"][plane] and _enemies() >= 3, "%s: plane %s (%s), %d enemies, %s" % [shot, ["I", "II"][plane], b, _enemies(), info])
+
+## (M1.2-M1.4) cards at the first stop of each plane, the labels on the route, the full plan's structure and label
+func _plane_route_checks(run) -> void:
+	var firsts := []
+	for i in run.stops.size():
+		if bool(run.stops[i].get("first", false)) and String(run.stops[i].type) != "boss": firsts.append(i)
+	var shown: Array = run.card.shown.filter(func(i): return String(run.stops[i].type) != "boss")
+	var full: Array = preload("res://scripts/planes.gd").plan(false)
+	var ffirst := []
+	for i in full.size():
+		if bool(full[i].get("first", false)) and String(full[i].type) != "boss": ffirst.append(i)
+	_ok(shown == firsts and ffirst == [0, 3, 6, 9] and full.size() == 13 and run.stops.size() == 8,
+		"plane card shown at stops %s (short run firsts %s; full plan firsts %s of %d stops) with the right name ('%s')" % [str(shown), str(firsts), str(ffirst), full.size(), run.card.last_lines[0] if run.card.last_lines.size() else ""])
+	_ok(_card_full_alive == 0, "0 enemies alive while a card is at full alpha (%d frames)" % _card_full_alive)
+	var want4 := "II · Smoke Chamber  2/3"
+	var got4: String = run.room_label_for(full[4])
+	var seen := []
+	for k in _labels.keys(): seen.append("%d '%s'" % [k, _labels[k]])
+	var route_ok := true
+	for k in _labels.keys():
+		if String(_labels[k]) != run.room_label_for(run.stops[k]): route_ok = false
+	_ok(got4 == want4 and route_ok, "room label of full-plan stop 4 = '%s' (want '%s'); on the route: %s" % [got4, want4, ", ".join(seen)])
+
+## (M2) a segment from the camera to each veil centre crosses no wall / frieze mesh (the veil is in front of the wall)
+func _veil_ray_test(run) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null: return
+	var walls := get_tree().get_nodes_in_group("wall_mesh")
+	var hits := 0; var n := 0
+	for d in run.doors:
+		if d.veil == null or not is_instance_valid(d.veil): continue
+		n += 1
+		var to: Vector3 = d.veil.global_position
+		var from := cam.global_position
+		for w in walls:
+			if not is_instance_valid(w): continue
+			var ab: AABB = (w as MeshInstance3D).global_transform * (w as MeshInstance3D).get_aabb()
+			if ab.intersects_segment(from, to.lerp(from, 0.02)): hits += 1
+	_ok(n == 3 and hits == 0, "veil in front of the wall: %d veils, %d wall/frieze meshes between the camera and a veil centre" % [n, hits])
 
 func _fight_with_input(run) -> void:
 	# scripted keyboard-style inputs via the Input singleton + the player's buffer entry
