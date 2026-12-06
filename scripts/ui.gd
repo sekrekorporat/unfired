@@ -694,6 +694,34 @@ func _fit_card() -> void:
 ## Round 3: portraits are rendered on a wide canvas (1500x1400) so held-out hands, the hammer and the oar are never cut
 ## by the canvas. Place one by its HEIGHT and the body's centre x, so every portrait shows the figure at the same size
 ## and spot whatever its width (a reaching arm may run under the text card, as in Hades).
+## Round 5 (spec 5 SHOULD 3): move a placed portrait left until its rightmost opaque pixel is at or left of `limit`
+## (keeping its leftmost opaque pixel >= 8 px in frame); if that is not enough, scale it down (at most 8 %, feet
+## kept where they were). Stores the result as meta "opaque_right" for the test.
+var boon_portrait: TextureRect
+func _keep_left_of(tr: TextureRect, tex: Texture2D, limit: float) -> void:
+	var img := tex.get_image()
+	if img == null: return
+	if img.is_compressed(): img.decompress()
+	var u := img.get_used_rect()
+	var sc := tr.size.y / float(maxi(1, img.get_height()))
+	var right := tr.position.x + u.end.x * sc
+	var left := tr.position.x + u.position.x * sc
+	if right > limit:
+		var need := right - limit
+		var room := maxf(0.0, left - 8.0)
+		if need > room:
+			var f := clampf((limit - 8.0) / maxf(1.0, (u.size.x * sc)), 0.92, 1.0)
+			var bottom := tr.position.y + tr.size.y
+			tr.size *= f
+			tr.position.y = bottom - tr.size.y
+			sc *= f
+			right = tr.position.x + u.end.x * sc
+			left = tr.position.x + u.position.x * sc
+			need = maxf(0.0, right - limit)
+		tr.position.x -= need
+		right -= need
+	tr.set_meta("opaque_right", right)
+
 func _place_portrait(tr: TextureRect, tex: Texture2D, cx: float, top: float, h: float) -> void:
 	if tr == null or tex == null: return
 	var sc := h / float(maxi(1, tex.get_height()))
@@ -1040,7 +1068,9 @@ func show_boons(choices: Array, god: String) -> void:
 		p.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; p.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_place_portrait(p, tex, 330.0, 140.0, 940.0)
+		_keep_left_of(p, tex, 640.0 - 24.0)   # round 5 (SHOULD 3): the god's rightmost opaque pixel >= 24 px left of the cards
 		root.add_child(p)
+		boon_portrait = p
 	# round 3 P2c: banner across the full width (1920x150), the giver's name large, epithet under it
 	var ban := PanelContainer.new()
 	var bs := StyleBoxFlat.new()

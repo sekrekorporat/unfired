@@ -599,6 +599,10 @@ func _run() -> void:
 				await _wait(3)
 				if run.awaiting == "boons":
 					await _shot("03_boon")
+					var bp = main.ui.boon_portrait
+					var c1 := _find_card_x()
+					if bp and is_instance_valid(bp) and bp.has_meta("opaque_right") and c1 > 0.0:
+						_ok(float(bp.get_meta("opaque_right")) <= c1 - 24.0, "boon screen: god's rightmost opaque pixel x %d, card 1 at x %d (gap >= 24)" % [int(bp.get_meta("opaque_right")), int(c1)])
 					if not boon_keys_done:
 						boon_keys_done = true
 						await _boon_by_keys(run)
@@ -1100,6 +1104,17 @@ func _walk_until(hero, to: Vector3, stop: Callable, frames: int) -> bool:
 		if held[kc]: _key(kc, false)
 	await _wait(2)
 	return ok
+
+func _find_card_x() -> float:
+	var stack: Array = [main.ui]
+	var best := -1.0
+	while not stack.is_empty():
+		var n = stack.pop_back()
+		if n is Button and (n as Control).is_visible_in_tree() and n.get_parent() is VBoxContainer and (n as Control).size.x > 900.0:
+			var x: float = (n as Control).get_global_rect().position.x
+			if best < 0.0 or x < best: best = x
+		for c in n.get_children(): stack.append(c)
+	return best
 
 func _pick_boon_door(run) -> int:
 	for i in run.pending_doors.size():
