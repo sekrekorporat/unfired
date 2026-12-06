@@ -25,6 +25,7 @@ static func run(t) -> void:
 	await _audio_checks(t, run)
 	await _swing_check(t, run)
 	await _numbers_check(t, run)
+	await _status_checks(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
 	await _tint_checks(t, run)
@@ -190,6 +191,21 @@ static func _num_box(t, cam: Camera3D, d) -> Rect2:
 	var w: float = h * 0.62 * maxf(1.0, float(String(d.label.text).length()))
 	return Rect2(c.x - w * 0.5, c.y - h * 0.5, w, h)
 
+## a damage number made by hand (no show_num, so no global randf): label + target, at world position pos
+static func _test_number(target, pos: Vector3, txt: String):
+	var dn = load("res://scripts/damage_number.gd").new()
+	target.get_parent().add_child(dn)
+	var l := Label3D.new()
+	l.text = txt; l.font_size = 60; l.pixel_size = 0.012
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED; l.no_depth_test = true
+	dn.add_child(l)
+	dn.label = l
+	dn.target = target
+	dn.glyph_px = 35.0
+	dn.anchor = pos
+	dn.global_position = pos
+	return dn
+
 static func _numbers_check(t, run) -> void:
 	var p = run.player
 	var cam: Camera3D = t.get_viewport().get_camera_3d()
@@ -202,7 +218,8 @@ static func _numbers_check(t, run) -> void:
 	p.test_mode = true
 	var k := _k(t)
 	var hits := 0
-	var samples := 0; var pairs := 0; var on_bar := 0; var max_live := 0
+	var samples := 0; var pairs := 0; var own_bar := 0; var other_bar := 0; var bar_over := 0; var max_live := 0
+	var hud = t.main.ui
 	var last_hp := float(a.hp)
 	var f := 0
 	while f < 900 and (hits < 10 or t.get_tree().get_nodes_in_group("damage_number").size() > 0):
@@ -221,10 +238,10 @@ static func _numbers_check(t, run) -> void:
 		if float(a.hp) < last_hp - 0.01: hits += 1
 		last_hp = float(a.hp)
 		# sample: every live number's glyph box (1080p) vs the others and vs every enemy bar on screen
-		var boxes := []
+		var boxes := []; var dns := []
 		for d in t.get_tree().get_nodes_in_group("damage_number"):
-			if is_instance_valid(d) and not d.is_queued_for_deletion() and d.label and d.label.modulate.a > 0.05:
-				boxes.append(_num_box(t, cam, d))
+			if is_instance_valid(d) and not d.is_queued_for_deletion() and d.visible and d.label and d.label.modulate.a > 0.05:
+				boxes.append(_num_box(t, cam, d)); dns.append(d)
 		if boxes.is_empty(): continue
 		samples += 1
 		max_live = maxi(max_live, boxes.size())
@@ -232,17 +249,63 @@ static func _numbers_check(t, run) -> void:
 			for j in range(i + 1, boxes.size()):
 				var ci: Vector2 = boxes[i].get_center(); var cj: Vector2 = boxes[j].get_center()
 				if absf(ci.x - cj.x) < 40.0 and absf(ci.y - cj.y) < 30.0: pairs += 1   # QA 4's overlap rule
+		# round 6 (spec A2): a number over ITS OWN target's bar is a fail; over another enemy's bar it is allowed,
+		# but then that bar must be faded to <= 40 % so the number reads on top (ui.gd enemy_bar_rects)
 		for e in t.get_tree().get_nodes_in_group("enemy"):
 			if not is_instance_valid(e) or e.is_in_group("boss") or not bool(e.get("alive")): continue
-			if float(e.hp) >= float(e.maxhp): continue
+			if float(e.hp) >= float(e.maxhp) and Status.active_on(e).is_empty(): continue
 			var top: Vector3 = e.global_position + Vector3(0, float(bar_h.get(String(e.kind), 1.9)), 0)
 			var bp: Vector2 = cam.unproject_position(top) * k
 			var br := Rect2(bp.x - 33.0, bp.y - 5.0, 66.0, 10.0)
-			for b in boxes:
-				if b.intersects(br): on_bar += 1
+			for bi in boxes.size():
+				if boxes[bi].intersects(br):
+					if dns[bi].get("target") == e: own_bar += 1
+					else: other_bar += 1
+		if hud and hud.has_method("enemy_bar_rects"):
+			for b in hud.enemy_bar_rects(cam):
+				for d in dns:
+					if d.screen_box(cam).intersects((b.rect as Rect2).grow(1.0)) and float(b.alpha) > 0.401: bar_over += 1
 	var per10 := 10.0 * float(pairs) / maxf(1.0, float(samples))
-	t._ok(hits >= 10 and per10 <= 1.0 and on_bar == 0,
-		"A1.1 numbers: %d overlapping pairs in %d samples (%.2f per 10, <= 1), %d number-on-bar frames (0), %d hits, up to %d numbers alive" % [pairs, samples, per10, on_bar, hits, max_live])
+	t._ok(hits >= 10 and per10 <= 1.0 and own_bar == 0 and bar_over == 0,
+		"A1.1 numbers: %d overlapping pairs in %d samples (%.2f per 10, <= 1), %d frames on its own bar (0), %d on another enemy's bar (allowed), %d with a bar > 40 %% alpha over a number (0), %d hits, up to %d numbers alive" % [pairs, samples, per10, own_bar, other_bar, bar_over, hits, max_live])
+	# round 6 (spec A2): the fade itself, forced: a number placed on a damaged enemy's bar -> that bar draws at <= 40 %.
+	# The test numbers are built by hand (no show_num): show_num draws one global randf, and an extra draw here would
+	# shift every later random roll of the fixed-seed run (rewards, door layout) away from MAIN's baseline.
+	if hud and hud.has_method("enemy_bar_rects"):
+		for d in t.get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+		await t._wait(2)
+		a.hp = minf(float(a.hp), float(a.maxhp) - 1.0)
+		var top_a: Vector3 = a.global_position + Vector3(0, float(bar_h.get(String(a.kind), 1.9)), 0)
+		var dn2 = _test_number(a, top_a, "12")
+		dn2.set_process(false)
+		await t._wait(1)
+		var faded := -1.0; var unfaded := -1.0
+		for b in hud.enemy_bar_rects(cam):
+			if b.e == a: faded = float(b.alpha)
+		dn2.queue_free()
+		await t._wait(2)
+		for b in hud.enemy_bar_rects(cam):
+			if b.e == a: unfaded = float(b.alpha)
+		t._ok(faded >= 0.0 and faded <= 0.4 and unfaded >= 0.99,
+			"A2: a bar under a live number draws at %.2f alpha (<= 0.40), %.2f once the number is gone (1.0)" % [faded, unfaded])
+		# numbers never show over a menu (QA 5 bug 8): open the boon screen, add a number, count visible numbers
+		var offers := []
+		for b in Data.boons_of("boreas").slice(0, 3): offers.append({"boon": b, "rarity": "common"})
+		hud.show_boons(offers, "Boreas")
+		await t._wait(2)
+		_test_number(a, top_a, "160")
+		await t._wait(3)
+		var vis_n := 0; var all_n := 0
+		for d in t.get_tree().get_nodes_in_group("damage_number"):
+			if not is_instance_valid(d) or d.is_queued_for_deletion(): continue
+			all_n += 1
+			if d.is_visible_in_tree() and d.label and d.label.modulate.a > 0.05: vis_n += 1
+		hud.hide_boons()
+		await t._wait(2)
+		t._ok(all_n >= 1 and vis_n == 0, "A2: 0 numbers visible with the boon screen open (%d visible of %d made under it)" % [vis_n, all_n])
+		for d in t.get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+		await t._wait(2)
+	a.hp = maxf(float(a.hp), float(a.maxhp) * 0.9)
 	# spawn clear of the bar: a fresh number's bottom edge vs the bar top
 	for d in t.get_tree().get_nodes_in_group("damage_number"): d.queue_free()
 	await t._wait(2)
@@ -254,6 +317,167 @@ static func _numbers_check(t, run) -> void:
 		var gap := (bp2.y - 5.0) - nb.end.y
 		t._ok(gap >= 8.0, "A1.1 numbers: a new number starts %d px above the enemy bar (>= 8)" % int(round(gap)))
 	await t._wait(50)
+
+# ---------------- round 6 A1.1 / A1.2: status icons + first-time strip (sean msg 38302) ----------------
+static func _clear_status(e) -> void:
+	e.rime = 0; e.frozen = false; e.scorch_t = 0.0; e.rooted_t = 0.0; e.umbra = false; e.blind_t = 0.0
+	e.slow_t = 0.0
+
+static func _bar_of(hud, cam, e):
+	for b in hud.enemy_bar_rects(cam):
+		if b.e == e: return b
+	return null
+
+static func _status_checks(t, run) -> void:
+	var hud = t.main.ui
+	var cam: Camera3D = t.get_viewport().get_camera_3d()
+	var p = run.player
+	if hud == null or cam == null or not hud.has_method("status_icon_layout"):
+		t._ok(false, "A1.1 status: no HUD / camera / status_icon_layout"); return
+	var foes := []
+	for e in t.get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and not e.is_in_group("boss") and bool(e.get("alive")) and e.get("rime") != null: foes.append(e)
+	if foes.size() < 1:
+		t._ok(false, "A1.1 status: no enemy"); return
+	foes.sort_custom(func(x, y): return x.global_position.distance_to(p.global_position) < y.global_position.distance_to(p.global_position))
+	var saved := []
+	for e in foes: saved.append([e, e.global_position, float(e.hp), e.process_mode])
+	var seen0 = run.get_meta("status_seen", {}).duplicate() if run.has_meta("status_seen") else {}
+	for d in t.get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+	# hold the foes still in a row in front of the hero (their AI would walk them out of frame)
+	var fwd := Vector3(0, 0, -1)
+	var right := Vector3(1, 0, 0)
+	var slots := [p.global_position + fwd * 2.6 - right * 3.4, p.global_position + fwd * 3.2, p.global_position + fwd * 2.6 + right * 3.4]
+	for i in foes.size():
+		_clear_status(foes[i])
+		if i < 3:
+			foes[i].global_position = slots[i]
+			foes[i].process_mode = Node.PROCESS_MODE_DISABLED
+		foes[i].hp = float(foes[i].maxhp)
+	run.set_meta("status_seen", {})
+	hud._hint_queue.clear()
+	if hud._hint_box and is_instance_valid(hud._hint_box): hud._hint_box.queue_free()
+	hud._hint_box = null
+	var n_log0: int = hud.hint_log.size()
+	await t._wait(2)
+	var a = foes[0]
+	# (1) Rime 3 on a full-HP lunger: bar + Rime icon with "3" within 2 frames
+	a.process_mode = Node.PROCESS_MODE_INHERIT
+	a.apply_status("boreas", 3)
+	await t._wait(2)
+	var b = _bar_of(hud, cam, a)
+	var rime_ic = null
+	if b != null:
+		for ic in b.icons:
+			if ic.id == "rime": rime_ic = ic
+	t._ok(b != null and rime_ic != null and String(rime_ic.count) == "3",
+		"A1.1 status: Rime 3 on a full-HP %s -> bar %s, Rime icon with '%s' within 2 frames" % [a.kind, "drawn" if b != null else "MISSING", rime_ic.count if rime_ic != null else "-"])
+	# (2) first-time strip: once per run, inside the screen, clear of the HUD roles
+	await t._wait(2)
+	var hl: Dictionary = hud.hint_layout()
+	var vr: Rect2 = t.get_viewport().get_visible_rect()
+	var role_hit := []
+	if not hl.is_empty():
+		for pair in [["room label", hud.room_lbl], ["hp bar", hud.hp_bar], ["hp number", hud.hp_lbl], ["plea bar", hud.plea_bar],
+				["currency", hud.curr_lbl], ["boon column", hud.boon_col], ["prompt", hud.prompt_lbl], ["boss box", hud.boss_box]]:
+			var c = pair[1]
+			if c != null and is_instance_valid(c) and c.is_visible_in_tree() and (c as Control).get_global_rect().intersects(hl.box):
+				role_hit.append(pair[0])
+	var caps: float = float(hud.HINT_PX) * 0.69
+	t._ok(not hl.is_empty() and String(hl.id) == "rime" and vr.encloses(hl.box) and role_hit.is_empty() and caps >= 20.0,
+		"A1.2 strip: first Rime hit shows the Rime strip (%s) at %s, inside the screen, text caps %.1f px (>= 20), overlaps HUD roles %s" % [
+			String(hl.get("id", "none")), str((hl.get("box", Rect2()) as Rect2).position.round()) + " " + str((hl.get("box", Rect2()) as Rect2).size.round()), caps, role_hit])
+	var n_rime := 0
+	for h in hud.hint_log.slice(n_log0): if h.id == "rime": n_rime += 1
+	if foes.size() >= 2:
+		foes[1].process_mode = Node.PROCESS_MODE_INHERIT
+		foes[1].apply_status("boreas", 1)
+		await t._wait(3)
+		var n_rime2 := 0
+		for h in hud.hint_log.slice(n_log0): if h.id == "rime": n_rime2 += 1
+		t._ok(n_rime == 1 and n_rime2 == 1 and hud._hint_queue.count("rime") == 0,
+			"A1.2 strip: second Rime hit shows nothing (Rime strips this run: %d, then %d)" % [n_rime, n_rime2])
+		_clear_status(foes[1])
+	# (3) four statuses on one foe: 4 icons in one row, none overlapping, none on the bar, disc >= 24 px;
+	#     a live damage number of that foe sits above the row
+	var big = foes[1] if foes.size() >= 2 else a
+	for e in foes: if String(e.kind) in ["brute", "elite"]: big = e
+	_clear_status(big)
+	big.process_mode = Node.PROCESS_MODE_INHERIT
+	big.apply_status("boreas", 2)
+	big.apply_status("hephaestus", 1)
+	big.rooted_t = 0.6; big.rooted_max = 0.6          # Bloom without its randf roll (keeps the fixed-seed run aligned)
+	big.apply_status("nyx", 1)
+	big.process_mode = Node.PROCESS_MODE_DISABLED     # hold the timers still for the measurement
+	var bar_top: Vector3 = big.global_position + Vector3(0, float(big.NUM_BAR_H.get(String(big.kind), 1.9)), 0)
+	var dn = _test_number(big, bar_top + Vector3(0, (16.0 + 17.5) / 60.0, 0), "24")
+	await t._wait(3)
+	var bb = _bar_of(hud, cam, big)
+	var ok4: bool = bb != null and bb.icons.size() == 4
+	var worst_gap := 1e9; var on_bar := 0; var on_num := 0; var min_d := 1e9
+	var ids := []
+	if bb != null:
+		var nb: Rect2 = dn.screen_box(cam) if is_instance_valid(dn) else Rect2()
+		for i in bb.icons.size():
+			var ri: Rect2 = bb.icons[i].disc
+			ids.append(bb.icons[i].id)
+			min_d = minf(min_d, ri.size.x)
+			if ri.intersects((bb.rect as Rect2).grow(1.0)): on_bar += 1
+			if nb.size.x > 0.0 and ri.intersects(nb): on_num += 1
+			if bb.icons[i].count_rect.size.x > 0.0 and nb.size.x > 0.0 and (bb.icons[i].count_rect as Rect2).intersects(nb): on_num += 1
+			for j in range(i + 1, bb.icons.size()):
+				var rj: Rect2 = bb.icons[j].disc
+				worst_gap = minf(worst_gap, rj.position.x - (ri.end.x + (bb.icons[i].count_rect.size.x + 3.0 if bb.icons[i].count_rect.size.x > 0.0 else 0.0)))
+	t._ok(ok4 and worst_gap >= 0.0 and on_bar == 0 and on_num == 0 and min_d >= 24.0 and ids == ["rime", "scorch", "bloom", "umbra"],
+		"A1.1 status: 4 statuses on one %s -> icons %s in one row, smallest gap %d px (>= 0), %d on the bar (0), %d on its live number (0), disc %d px (>= 24)" % [
+			big.kind, ids, int(worst_gap) if worst_gap < 1e8 else -1, on_bar, on_num, int(min_d) if min_d < 1e8 else 0])
+	# digits: Fira Sans Bold 30 px -> caps 0.69 em
+	var dcaps: float = float(hud.ICON_COUNT_PX) * 0.69
+	t._ok(dcaps >= 20.0, "A1.1 status: Rime stack digits %d px Fira Sans Bold -> caps %.1f px (>= 20), white with a %d px black outline" % [hud.ICON_COUNT_PX, dcaps, int(hud.ICON_COUNT_OUTLINE / 2)])
+	# (4) the 02f_status picture: lunger Rime 3 + Scorch, the big one Bloom + Umbra, one frozen lunger, strip up
+	if is_instance_valid(dn): dn.queue_free()
+	_clear_status(big)
+	big.rooted_t = 0.6; big.rooted_max = 0.6
+	big.apply_status("nyx", 1)
+	a.apply_status("hephaestus", 1)
+	a.process_mode = Node.PROCESS_MODE_DISABLED
+	var fz = null
+	for e in foes:
+		if e != a and e != big: fz = e; break
+	if fz != null:
+		fz.process_mode = Node.PROCESS_MODE_INHERIT
+		fz.apply_status("boreas", int(fz.rime_cap))
+		fz.process_mode = Node.PROCESS_MODE_DISABLED
+	if not hud.hint_layout().is_empty() or not hud._hint_queue.is_empty():
+		pass
+	else:
+		run.set_meta("status_seen", {}); hud.status_landed("rime")
+	await t._wait(4)
+	var bf = _bar_of(hud, cam, fz) if fz != null else null
+	var fz_ok: bool = bf != null and bf.icons.size() >= 1 and bool(bf.icons[0].frozen)
+	t._ok(fz == null or fz_ok, "A1.1 status: frozen %s -> filled pulsing Rime disc (%s)" % [fz.kind if fz != null else "-", fz_ok])
+	await t._shot("02f_status")
+	# (5) icons go within 0.2 s of a status ending
+	big.process_mode = Node.PROCESS_MODE_INHERIT
+	big.rooted_t = 0.05
+	await t._wait(3 + 12)
+	var bg = _bar_of(hud, cam, big)
+	var bloom_left := false
+	if bg != null:
+		for ic in bg.icons: if ic.id == "bloom": bloom_left = true
+	t._ok(not bloom_left, "A1.1 status: the Bloom icon is gone 0.2 s after the root ends (%s)" % ("still there" if bloom_left else "gone"))
+	# put everything back for MAIN's route
+	for sv in saved:
+		var e = sv[0]
+		if not is_instance_valid(e): continue
+		_clear_status(e)
+		e.global_position = sv[1]; e.hp = sv[2]; e.process_mode = sv[3]
+	run.set_meta("status_seen", seen0)
+	hud._hint_queue.clear()
+	if hud._hint_box and is_instance_valid(hud._hint_box): hud._hint_box.queue_free()
+	hud._hint_box = null
+	for d in t.get_tree().get_nodes_in_group("damage_number"): d.queue_free()
+	await t._wait(2)
 
 # ---------------- A2.2 footsteps ----------------
 static func _steps_check(t, run) -> void:

@@ -402,25 +402,289 @@ func _build_enemy_bars(root: Control) -> void:
 	root.move_child(_ebars, 0)
 
 const _BAR_H := {"lunger": 1.75, "lobber": 2.05, "brute": 2.45, "elite": 2.7, "exploder": 1.35}
-func _draw_enemy_bars() -> void:
-	var cam := get_viewport().get_camera_3d()
-	if cam == null: return
+const BAR_FADE_A := 0.4        # round 6 (spec A2): a bar under a live damage number drops to this alpha
+var bar_log := []              # round 6: the bars of the last draw [{e, rect, frac, alpha, over}] (tests read it)
+
+## round 6 (spec A2): live damage-number glyph boxes on screen (viewport px)
+func number_boxes(cam: Camera3D) -> Array:
+	var out := []
+	for d in get_tree().get_nodes_in_group("damage_number"):
+		if not is_instance_valid(d) or d.is_queued_for_deletion() or not d.visible: continue
+		var l = d.get("label")
+		if l == null or float(l.modulate.a) <= 0.05 or not d.has_method("screen_box"): continue
+		var b: Rect2 = d.screen_box(cam)
+		if b.size.x > 0.0: out.append({"d": d, "box": b})
+	return out
+
+## the enemy bars to draw this frame: one per live enemy that is damaged OR carries a status (round 6 A1.1).
+## A bar that a live number crosses is drawn at BAR_FADE_A, so the number reads on top (the reference prints
+## numbers over bars; ours drew the 2D bar over the 3D number).
+func enemy_bar_rects(cam: Camera3D) -> Array:
+	var out := []
+	if cam == null: return out
+	var nums := number_boxes(cam)
 	for e in get_tree().get_nodes_in_group("enemy"):
 		if not is_instance_valid(e) or not (e is Node3D) or not e.get("alive"): continue
 		var kv = e.get("kind")   # the Kilnwarden (kilnwarden.gd) has no "kind": String(null) threw every frame of the boss fight
 		if kv == null or String(kv) == "boss": continue   # the boss has its own bar
 		var k := String(kv)
 		var hp := float(e.get("hp")); var mx := float(e.get("maxhp"))
-		if mx <= 0.0 or hp >= mx or hp <= 0.0: continue
+		if mx <= 0.0 or hp <= 0.0: continue
+		var sts := Status.active_on(e)
+		if hp >= mx and sts.is_empty(): continue
 		var top: Vector3 = (e as Node3D).global_position + Vector3(0, float(_BAR_H.get(k, 1.9)), 0)
 		if cam.is_position_behind(top): continue
 		var p := cam.unproject_position(top)
-		var r := Rect2(p.x - 32.0, p.y - 4.0, 64.0, 8.0)
-		_ebars.draw_rect(r.grow(1.0), Color(0, 0, 0, 0.9))
-		_ebars.draw_rect(r, Color(0.16, 0.05, 0.05, 0.95))
-		_ebars.draw_rect(Rect2(r.position, Vector2(64.0 * clampf(hp / mx, 0.0, 1.0), 8.0)), Color(0.92, 0.16, 0.10))
+		var r := Rect2(p.x - 32.0, p.y - 4.0, 64.0, 8.0)   # canvas px (= 1080p px with the canvas_items stretch)
+		var over := false
+		for n in nums:
+			if (n.box as Rect2).intersects(r.grow(1.0)): over = true; break
+		out.append({"e": e, "rect": r, "frac": clampf(hp / mx, 0.0, 1.0), "alpha": BAR_FADE_A if over else 1.0,
+			"over": over, "statuses": sts, "top": p, "icons": status_icon_layout(r, sts)})
+	return out
+
+# ---------------- round 6 (spec A1.1, sean msg 38302): status icons over the enemy bar ----------------
+const ICON_D := 26.0           # disc diameter at 1920x1080 (>= 24)
+const ICON_GAP := 6.0          # between icons in the row
+const ICON_LIFT := 4.0         # gap between the bar frame and the row
+const ICON_COUNT_PX := 30      # Rime stack digits: Fira Sans Bold 30 px -> digit caps 20.7 px (>= 20)
+const ICON_COUNT_OUTLINE := 10 # outline size (5 px of black each side)
+const FONT_ICON_NUM := preload("res://art/fonts/FiraSans-Bold.ttf")
+var _icon_t := 0.0             # game time for the frozen pulse (stops while paused)
+
+## one row, centred over the bar: [{id, centre, disc (Rect2), count, count_rect, frozen, frac}]
+func status_icon_layout(bar: Rect2, sts: Array) -> Array:
+	var items := []
+	var w := 0.0
+	for s in sts:
+		var cnt := ""
+		if String(s.id) == "rime": cnt = str(int(s.stacks))
+		var cw := 0.0
+		if cnt != "": cw = FONT_ICON_NUM.get_string_size(cnt, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_COUNT_PX).x + 3.0
+		items.append({"s": s, "cnt": cnt, "cw": cw})
+		w += ICON_D + cw
+	if items.is_empty(): return []
+	w += ICON_GAP * float(items.size() - 1)
+	var x := bar.get_center().x - w * 0.5
+	var cy := bar.position.y - 1.0 - ICON_LIFT - ICON_D * 0.5
+	var out := []
+	for it in items:
+		var c := Vector2(x + ICON_D * 0.5, cy)
+		var disc := Rect2(c - Vector2(ICON_D, ICON_D) * 0.5, Vector2(ICON_D, ICON_D))
+		var cr := Rect2()
+		if it.cnt != "":
+			var dh := float(ICON_COUNT_PX) * 0.69   # Fira Sans digit height
+			cr = Rect2(Vector2(disc.end.x + 3.0, cy - dh * 0.5), Vector2(float(it.cw) - 3.0, dh))
+		out.append({"id": String(it.s.id), "centre": c, "disc": disc, "count": it.cnt, "count_rect": cr,
+			"frozen": bool(it.s.get("frozen", false)), "frac": float(it.s.get("frac", 1.0))})
+		x += ICON_D + float(it.cw) + ICON_GAP
+	return out
+
+func _draw_enemy_bars() -> void:
+	var cam := get_viewport().get_camera_3d()
+	bar_log = enemy_bar_rects(cam)
+	for b in bar_log:
+		var r: Rect2 = b.rect
+		var a: float = b.alpha
+		_ebars.draw_rect(r.grow(1.0), Color(0, 0, 0, 0.9 * a))
+		_ebars.draw_rect(r, Color(0.16, 0.05, 0.05, 0.95 * a))
+		_ebars.draw_rect(Rect2(r.position, Vector2(r.size.x * float(b.frac), r.size.y)), Color(0.92, 0.16, 0.10, a))
+		_draw_status_icons(b)
+
+# ---------------- round 6 (spec A1.2): first-time status explainer strip ----------------
+## The first time each status lands on any enemy in a run, one strip under the boss-bar zone says what it does:
+## icon + NAME in the god colour + Status.short_line (built from the game's numbers). 4 s of game time, 0.4 s fade,
+## queued, never under a menu, never during the plane card's hold (any visible node in group "plane_card"),
+## switch in Options ("Status hints"). Text 30 px (caps 20.7 px; the spec's 26 px measures 18 px caps).
+const HINT_Y := 196.0
+const HINT_H := 48.0
+const HINT_HOLD := 4.0
+const HINT_FADE := 0.4
+const HINT_PX := 30
+const HINT_ICON := 28.0
+var _hint_box: PanelContainer
+var _hint_id := ""
+var _hint_queue := []
+var _hint_t := 0.0
+var hint_log := []             # [{id, text}] every strip shown this session (tests)
+
+func status_hints_on() -> bool:
+	return bool(Save.data.get("status_hints", true))
+
+## enemy.gd calls this (group "hud") whenever a status lands
+func status_landed(id: String) -> void:
+	if not status_hints_on(): return
+	var run = get_tree().get_first_node_in_group("run")
+	if run == null or not is_instance_valid(run): return
+	var seen: Dictionary = run.get_meta("status_seen", {})
+	if seen.has(id): return
+	seen[id] = true
+	run.set_meta("status_seen", seen)
+	_hint_queue.append(id)
+
+func _plane_card_up() -> bool:
+	for n in get_tree().get_nodes_in_group("plane_card"):
+		if not is_instance_valid(n) or not n.is_inside_tree(): continue
+		if n.has_method("showing"):
+			if bool(n.showing()): return true
+		elif n.get("visible") == null or bool(n.get("visible")):
+			return true
+	return false
+
+func _hint_tick(dt: float) -> void:
+	if _hint_box and is_instance_valid(_hint_box):
+		if get_tree().paused: return
+		var block := modal != null and is_instance_valid(modal)
+		_hint_box.visible = not block
+		if block: return
+		_hint_t += dt
+		var a := 1.0
+		if _hint_t > HINT_HOLD: a = 1.0 - (_hint_t - HINT_HOLD) / HINT_FADE
+		_hint_box.modulate.a = clampf(a, 0.0, 1.0)
+		var vw := get_viewport().get_visible_rect().size.x
+		_hint_box.position = Vector2(roundf((vw - _hint_box.size.x) * 0.5), HINT_Y)
+		if _hint_t >= HINT_HOLD + HINT_FADE:
+			_hint_box.queue_free(); _hint_box = null; _hint_id = ""
+		return
+	if _hint_queue.is_empty() or get_tree().paused or (modal != null and is_instance_valid(modal)) or _plane_card_up(): return
+	if not hud_root or not hud_root.visible: return
+	_show_hint(String(_hint_queue.pop_front()))
+
+func _show_hint(id: String) -> void:
+	var pc := PanelContainer.new()
+	pc.name = "StatusHint"
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.03, 0.025, 0.03, 0.8)
+	sb.content_margin_left = 16; sb.content_margin_right = 20; sb.content_margin_top = 4; sb.content_margin_bottom = 4
+	sb.set_corner_radius_all(4)
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(0, HINT_H)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	pc.add_child(row)
+	var ic := Control.new()
+	ic.custom_minimum_size = Vector2(HINT_ICON, HINT_ICON)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.draw.connect(func(): draw_status_icon(ic, id, ic.size * 0.5, HINT_ICON))
+	row.add_child(ic)
+	var nm := _lbl(Status.status_name(id).to_upper(), FONT_BOLD, HINT_PX, Status.color(id), 4)
+	nm.name = "HintName"
+	row.add_child(nm)
+	var tx := _lbl(Status.short_line(id), FONT_BOLD, HINT_PX, BONE, 4)
+	tx.name = "HintText"
+	row.add_child(tx)
+	hud_root.add_child(pc)
+	pc.reset_size()
+	var vw := get_viewport().get_visible_rect().size.x
+	pc.position = Vector2(roundf((vw - pc.get_combined_minimum_size().x) * 0.5), HINT_Y)
+	_hint_box = pc
+	_hint_id = id
+	_hint_t = 0.0
+	hint_log.append({"id": id, "text": Status.short_line(id)})
+
+## the strip's box and its two text labels' boxes (canvas px), or {} when none is up (tests / textcheck)
+func hint_layout() -> Dictionary:
+	if _hint_box == null or not is_instance_valid(_hint_box) or not _hint_box.visible: return {}
+	var out := {"id": _hint_id, "box": _hint_box.get_global_rect(), "alpha": _hint_box.modulate.a}
+	var nm := _hint_box.find_child("HintName", true, false)
+	var tx := _hint_box.find_child("HintText", true, false)
+	if nm: out["name"] = (nm as Control).get_global_rect()
+	if tx: out["text"] = (tx as Control).get_global_rect()
+	return out
+
+func _draw_status_icons(b: Dictionary) -> void:
+	var a: float = float(b.alpha)
+	for ic in b.get("icons", []):
+		draw_status_icon(_ebars, String(ic.id), ic.centre, ICON_D, float(ic.frac), bool(ic.frozen), a)
+		if String(ic.count) != "":
+			var cr: Rect2 = ic.count_rect
+			var base := Vector2(cr.position.x, cr.end.y)
+			_ebars.draw_string_outline(FONT_ICON_NUM, base, ic.count, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_COUNT_PX,
+				ICON_COUNT_OUTLINE, Color(0, 0, 0, a))
+			_ebars.draw_string(FONT_ICON_NUM, base, ic.count, HORIZONTAL_ALIGNMENT_LEFT, -1, ICON_COUNT_PX, Color(1, 1, 1, a))
+
+## one status icon (dark disc, ring in the god colour, own glyph) on canvas item ci; also used by the explainer
+## strip, the keyword boxes and the Status page. frac < 1: the ring is an arc of the time left. All own drawing.
+func draw_status_icon(ci: CanvasItem, id: String, c: Vector2, d: float, frac := 1.0, frozen := false, a := 1.0) -> void:
+	var col := Status.color(id)
+	col.a = a
+	var sc := d / ICON_D
+	if frozen:
+		sc *= 1.0 + 0.125 * (1.0 - cos(TAU * 2.0 * _icon_t))   # 1 -> 1.25 at 2 Hz
+	var r := d * 0.5 * (sc / (d / ICON_D))
+	ci.draw_circle(c, r, Color(col.r, col.g, col.b, a) if frozen else Color(0, 0, 0, 0.78 * a))
+	if id in ["scorch", "bloom", "blind"] and frac < 0.999:
+		ci.draw_arc(c, r - 1.0, 0.0, TAU, 40, Color(col.r, col.g, col.b, 0.28 * a), 2.0 * sc, true)
+		ci.draw_arc(c, r - 1.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(frac, 0.0, 1.0), 40, col, 2.0 * sc, true)
+	else:
+		ci.draw_arc(c, r - 1.0, 0.0, TAU, 40, col, 2.0 * sc, true)
+	var g := Color(INK.r, INK.g, INK.b, a) if frozen else col
+	_draw_glyph(ci, id, c, sc, g)
+
+func _draw_glyph(ci: CanvasItem, id: String, c: Vector2, s: float, g: Color) -> void:
+	match id:
+		"rime":   # six-arm snowflake, 18 px tall
+			for i in 3:
+				var ang := PI * 0.5 + float(i) * PI / 3.0
+				var dv := Vector2(cos(ang), sin(ang)) * 9.0 * s
+				ci.draw_line(c - dv, c + dv, g, 2.0 * s, true)
+				for sgn in [-1.0, 1.0]:
+					var m: Vector2 = c + dv * 0.55 * sgn
+					var dn: Vector2 = dv.normalized() * sgn
+					ci.draw_line(m, m + dn.rotated(0.8) * 3.6 * s, g, 1.6 * s, true)
+					ci.draw_line(m, m + dn.rotated(-0.8) * 3.6 * s, g, 1.6 * s, true)
+		"scorch":   # flame, 17.5 px tall, lighter inner tongue
+			var pts := PackedVector2Array()
+			for q in [Vector2(0, -9), Vector2(2.5, -5.5), Vector2(5, -1.5), Vector2(5.6, 2.2), Vector2(4.4, 5.6),
+					Vector2(2.0, 7.9), Vector2(0, 8.5), Vector2(-2.0, 7.9), Vector2(-4.4, 5.6), Vector2(-5.6, 2.2),
+					Vector2(-4.6, -1.0), Vector2(-3.0, -3.0), Vector2(-1.6, -1.0), Vector2(-1.0, -5.0)]:
+				pts.append(c + q * s)
+			ci.draw_colored_polygon(pts, g)
+			var inner := PackedVector2Array()
+			for q in [Vector2(0, -1.5), Vector2(2.4, 2.6), Vector2(2.2, 5.6), Vector2(0, 7.0), Vector2(-2.2, 5.6), Vector2(-2.4, 2.6)]:
+				inner.append(c + q * s)
+			ci.draw_colored_polygon(inner, g.lerp(Color(1, 0.95, 0.8, g.a), 0.6))
+		"bloom":   # sprout with two leaves, 17 px tall
+			ci.draw_line(c + Vector2(0, 8.5) * s, c + Vector2(0, -3.0) * s, g, 2.0 * s, true)
+			ci.draw_line(c + Vector2(-5, 8.5) * s, c + Vector2(5, 8.5) * s, g, 1.6 * s, true)
+			for leaf in [[Vector2(-4.6, -3.0), -0.6], [Vector2(4.4, -5.6), 0.7]]:
+				var lp := PackedVector2Array()
+				for k in 12:
+					var t := TAU * float(k) / 12.0
+					lp.append(c + (leaf[0] + Vector2(cos(t) * 4.6, sin(t) * 2.3).rotated(leaf[1])) * s)
+				ci.draw_colored_polygon(lp, g)
+		"umbra":   # crescent: outer disc (r 8.5) minus an offset inner disc
+			var R := 8.5; var ic := Vector2(4.2, -2.6); var ir := 7.2
+			var dd := ic.length(); var th := ic.angle()
+			var al := acos(clampf((R * R + dd * dd - ir * ir) / (2.0 * R * dd), -1.0, 1.0))
+			var poly := PackedVector2Array()
+			for k in 25:   # the visible outer arc, away from the inner disc
+				var t := th + al + (TAU - 2.0 * al) * float(k) / 24.0
+				poly.append(c + Vector2(cos(t), sin(t)) * R * s)
+			var p1 := Vector2(cos(th + al), sin(th + al)) * R
+			var p2 := Vector2(cos(th - al), sin(th - al)) * R
+			var a0 := (p2 - ic).angle()
+			var span := fposmod((p1 - ic).angle() - a0, TAU)
+			var mid := a0 + span * 0.5
+			if Vector2(cos(mid), sin(mid)).dot(-ic.normalized()) <= 0.0: span -= TAU   # take the arc facing the centre
+			for k in range(1, 24):
+				var t := a0 + span * float(k) / 24.0
+				poly.append(c + (ic + Vector2(cos(t), sin(t)) * ir) * s)
+			ci.draw_colored_polygon(poly, g)
+		"blind":   # grey eye with a slash
+			var ep := PackedVector2Array()
+			for k in 25:
+				var t := TAU * float(k) / 24.0
+				ep.append(c + Vector2(cos(t) * 9.0, sin(t) * 5.0) * s)
+			ci.draw_polyline(ep, g, 1.8 * s, true)
+			ci.draw_circle(c, 2.6 * s, g)
+			ci.draw_line(c + Vector2(-8, 7) * s, c + Vector2(8, -7) * s, g, 2.2 * s, true)
 
 func _process(_dt: float) -> void:
+	if not get_tree().paused: _icon_t += _dt
+	_hint_tick(_dt)
 	if _ebars and _ebars.is_visible_in_tree(): _ebars.queue_redraw()
 	if _doormarks and _doormarks.is_visible_in_tree(): _doormarks.queue_redraw()
 
@@ -1034,6 +1298,7 @@ func hide_doors() -> void:
 ## rarity tag, slot, description). Keyboard/gamepad focus starts on the first card.
 func show_boons(choices: Array, god: String) -> void:
 	_close_modal()
+	for d in get_tree().get_nodes_in_group("damage_number"): d.queue_free()   # round 6 A2 (QA 5 bug 8)
 	if room_lbl: room_lbl.visible = false   # the banner replaces the room title (as in Hades)
 	_modal_name = "boons"
 	var gkey := ""
@@ -1229,6 +1494,7 @@ func clear_receive() -> void:
 
 func show_receive(boon_name: String, god: String, rarity := "common") -> void:
 	if not hud_root: return
+	for d in get_tree().get_nodes_in_group("damage_number"): d.queue_free()   # round 6 A2: the room is clear
 	if _receive_box and is_instance_valid(_receive_box): _receive_box.queue_free()
 	var gkey := ""
 	for k in Data.GODS:
@@ -1596,7 +1862,14 @@ func show_options() -> void:
 	fs.toggled.connect(func(on):
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
 	v.add_child(fs)
-	for cb in [sk, vs, fs]:
+	# round 6 (spec A1.2): the first-time status strip can be switched off (saved)
+	var sh := CheckBox.new(); sh.text = "Status hints"; sh.name = "StatusHints"
+	sh.button_pressed = status_hints_on()
+	sh.toggled.connect(func(on):
+		Save.data["status_hints"] = on
+		Save.save_game())
+	v.add_child(sh)
+	for cb in [sk, vs, fs, sh]:
 		cb.add_theme_font_size_override("font_size", 26)
 		cb.add_theme_color_override("font_color", BONE)
 	for bus in [["Master",0],["Music",1],["SFX",2]]:
