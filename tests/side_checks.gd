@@ -330,6 +330,39 @@ static func _a4_checks(t, run) -> void:
 	if bx: bx.queue_free()
 	ui._bark_box = null
 	await t._wait(2)
+	# A4.3: a stand-in boss (group "boss", a 4 m box) next to the north edge of the frame: the boss bar fades to 40 %
+	if not ui.has_method("boss_head_box"): return
+	var cam: Camera3D = t.get_viewport().get_camera_3d()
+	var fake := Node3D.new(); fake.name = "FakeBossA43"
+	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(2, 4, 2); mi.mesh = bm; mi.position = Vector3(0, 2, 0)
+	fake.add_child(mi)
+	run.add_child(fake)
+	fake.add_to_group("boss")
+	var bb_vis: bool = ui.boss_box.visible
+	ui.boss_box.visible = true
+	await t._wait(1)
+	var br2: Rect2 = ui.boss_box.get_global_rect()
+	# walk the stand-in north along the camera's floor direction until its head box meets the bar (or 60 m)
+	var fwd: Vector3 = -cam.global_transform.basis.z; fwd.y = 0; fwd = fwd.normalized()
+	var base: Vector3 = _cam_target(cam); base.y = 0
+	var under := false
+	var right: Vector3 = _cam_right(cam)
+	var sx: float = (cam.unproject_position(base + right) - cam.unproject_position(base)).x
+	var off_x: float = (br2.get_center().x - cam.unproject_position(base).x) / maxf(1.0, sx)
+	for i in 120:
+		fake.global_position = base + right * off_x + fwd * (0.5 * i)
+		var hb: Rect2 = ui.boss_head_box(cam)
+		if hb.size != Vector2.ZERO and hb.intersects(br2): under = true; break
+	await t._wait(8)
+	var a_under: float = ui.boss_bar_alpha
+	fake.global_position = base
+	await t._wait(8)
+	var a_clear: float = ui.boss_bar_alpha
+	t._ok(under and a_under <= 0.41 and a_clear >= 0.99, "A4.3: boss head box under the boss bar -> bar alpha %.2f (<= 0.40); head clear of it -> %.2f" % [a_under, a_clear])
+	fake.remove_from_group("boss"); fake.queue_free()
+	ui.boss_box.visible = bb_vis
+	ui.boss_box.modulate.a = 1.0
+	await t._wait(2)
 
 # ---------------- Round 6 A3 part 1: reward voices ----------------
 ## The Audio API is always checked (spy: Audio.played_count / Audio._last_names). The run.gd hook-up is MAIN's

@@ -687,6 +687,43 @@ func _process(_dt: float) -> void:
 	_hint_tick(_dt)
 	if _ebars and _ebars.is_visible_in_tree(): _ebars.queue_redraw()
 	if _doormarks and _doormarks.is_visible_in_tree(): _doormarks.queue_redraw()
+	_boss_bar_fade()
+
+# ---------------- round 6 A4.3: the Kilnwarden's head never sits under an opaque boss bar ----------------
+const BOSS_BAR_FADE := 0.4
+var _boss_top := {}            # boss instance id -> local top height of its visible meshes (m)
+var boss_bar_alpha := 1.0      # tests
+
+## the boss's head box in canvas px (top of its visible meshes, 1 m tall, 2 m wide), or an empty Rect2
+func boss_head_box(cam: Camera3D) -> Rect2:
+	var b = get_tree().get_first_node_in_group("boss")
+	if b == null or not is_instance_valid(b) or not (b is Node3D) or cam == null: return Rect2()
+	var id: int = b.get_instance_id()
+	if not _boss_top.has(id):
+		var top := 0.0
+		for m in (b as Node).find_children("*", "VisualInstance3D", true, false):
+			if not (m as VisualInstance3D).visible or m == b.get("_tele"): continue
+			var ab: AABB = (m as VisualInstance3D).get_aabb()
+			var gt: Transform3D = (b as Node3D).global_transform.affine_inverse() * (m as Node3D).global_transform
+			for i in 8: top = maxf(top, (gt * ab.get_endpoint(i)).y)
+		_boss_top[id] = clampf(top, 1.0, 12.0)
+	var g := (b as Node3D).global_position
+	var head := g + Vector3(0, float(_boss_top[id]), 0)
+	if cam.is_position_behind(head): return Rect2()
+	var p1 := cam.unproject_position(head)
+	var p0 := cam.unproject_position(head - Vector3(0, 1.0, 0))
+	var pr := cam.unproject_position(head + cam.global_transform.basis.x * 1.0)
+	var hw := maxf(8.0, absf(pr.x - p1.x))
+	return Rect2(p1.x - hw, p1.y, hw * 2.0, maxf(8.0, p0.y - p1.y))
+
+func _boss_bar_fade() -> void:
+	if boss_box == null or not boss_box.visible:
+		boss_bar_alpha = 1.0
+		return
+	var hb := boss_head_box(get_viewport().get_camera_3d())
+	var want := BOSS_BAR_FADE if hb.size != Vector2.ZERO and hb.intersects(boss_box.get_global_rect()) else 1.0
+	boss_bar_alpha = move_toward(boss_bar_alpha, want, 0.15)
+	boss_box.modulate.a = boss_bar_alpha
 
 # ---------------- round 5 (spec 5 M3.3 / M3.5): reward emblems over the lit doors ----------------
 var _doormarks: Control

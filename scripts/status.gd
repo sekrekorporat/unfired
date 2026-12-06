@@ -78,18 +78,18 @@ static func _boon(id: String) -> String:
 static func short_line(id: String) -> String:
 	match id:
 		"rime":
-			return "Each hit adds a stack, -%s speed each. %d stacks freeze; a heavy hit or crit shatters." % [
+			return "Each hit adds a stack, -%s\u00a0speed each. %d stacks freeze; a heavy hit or crit shatters." % [
 				_pct(RIME_SLOW_PER_STACK), RIME_CAP]
 		"scorch":
-			return "Burns %s damage per second for %s s. A foe that dies burning bursts." % [
+			return "Burns %s damage per second for %s\u00a0s. A foe that dies burning bursts." % [
 				_num(SCORCH_DPS), _num(SCORCH_T)]
 		"bloom":
-			return "%s chance to root the foe for %s s. Rooted foes cannot move." % [
+			return "%s chance to root the foe for %s\u00a0s. Rooted foes cannot move." % [
 				_pct(BLOOM_CHANCE), _num(BLOOM_ROOT_T)]
 		"umbra":
 			return "Marks the foe for your Nyx boons."
 		"blind":
-			return "Blinded foes cannot turn to face you for %s s: free backstabs." % _num(BLIND_T)
+			return "Blinded foes cannot turn to face you for %s\u00a0s: free backstabs." % _num(BLIND_T)
 	return ""
 
 ## the full 1-2 lines for the pause-menu Status page (each <= 90 characters)
@@ -97,20 +97,20 @@ static func full_lines(id: String) -> Array:
 	match id:
 		"rime":
 			return [
-				"+%d stack per hit, each slowing %s (never below %s speed); a hit also halves speed for %s s." % [
+				"+%d stack per hit, each slowing %s (never below %s\u00a0speed); a hit also halves speed for %s\u00a0s." % [
 					RIME_PER_HIT, _pct(RIME_SLOW_PER_STACK), _pct(RIME_SLOW_FLOOR), _num(RIME_HIT_SLOW_T)],
-				"Freezes at %d stacks (%d on brutes and elites, %d with %s); a heavy hit or crit on a frozen foe shatters it for %s damage within %s m." % [
+				"Freezes at %d stacks (%d on brutes and elites, %d with %s); a heavy hit or crit on a frozen foe shatters it for %s damage within %s\u00a0m." % [
 					RIME_CAP, RIME_CAP_BIG, RIME_CAP_DEEP, _boon("B8"), _num(SHATTER_DMG), _num(SHATTER_R)],
 			]
 		"scorch":
 			return [
-				"Burns %s damage per second for %s s (%s raises it)." % [_num(SCORCH_DPS), _num(SCORCH_T), _boon("H1")],
-				"A foe that dies burning bursts for %s of its max HP within %s m (%s with %s)." % [
+				"Burns %s damage per second for %s\u00a0s (%s raises it)." % [_num(SCORCH_DPS), _num(SCORCH_T), _boon("H1")],
+				"A foe that dies burning bursts for %s of its max HP within %s\u00a0m (%s with %s)." % [
 					_pct(SCORCH_BURST), _num(SCORCH_BURST_R), _pct(SCORCH_BURST_H6), _boon("H6")],
 			]
 		"bloom":
 			return [
-				"%s chance to root the foe for %s s (%s raises it)." % [_pct(BLOOM_CHANCE), _num(BLOOM_ROOT_T), _boon("D1")],
+				"%s chance to root the foe for %s\u00a0s (%s raises it)." % [_pct(BLOOM_CHANCE), _num(BLOOM_ROOT_T), _boon("D1")],
 				"Rooted foes cannot move.",
 			]
 		"umbra":
@@ -120,7 +120,7 @@ static func full_lines(id: String) -> Array:
 					_boon("N6"), _pct(UMBRA_N6_CRIT)],
 			]
 		"blind":
-			return ["With %s: shards blind the foe %s s. It cannot turn to face you: free backstabs." % [
+			return ["With %s: shards blind the foe %s\u00a0s. It cannot turn to face you: free backstabs." % [
 				_boon("N3"), _num(BLIND_T)]]
 	return []
 
