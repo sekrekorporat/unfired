@@ -427,7 +427,7 @@ func _process(_dt: float) -> void:
 # ---------------- round 5 (spec 5 M3.3 / M3.5): reward emblems over the lit doors ----------------
 var _doormarks: Control
 const DOOR_EMBLEM := 76.0      # px box of the drawn reward icon (>= 64)
-const DOOR_LABEL_PX := 26      # label glyph size (>= 21)
+const DOOR_LABEL_PX := 30      # label font px: caps measure 23 px (>= 21 glyphs; 26 px caps measured 18)
 const DOOR_CHEVRON := 40.0     # edge chevron size (>= 28)
 
 func _build_door_marks(root: Control) -> void:
@@ -825,10 +825,10 @@ func bark(who: String, text: String) -> void:
 	_bark_box = pc
 	var v := VBoxContainer.new(); v.add_theme_constant_override("separation", -2)
 	pc.add_child(v)
-	var nm := _lbl(who.to_upper(), FONT_SC, 24, Color(sp.col).lightened(0.35), 5)
+	var nm := _lbl(who.to_upper(), FONT_SC, 30, Color(sp.col).lightened(0.35), 5)   # round 5: 30 px = 21 px caps (textcheck >= 20)
 	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(nm)
-	var l := _lbl(text, FONT_BOLD, 26, BONE, 5)
+	var l := _lbl(text, FONT_BOLD, 30, BONE, 5)   # round 5: the boss shouts in caps; 26 px caps measure 18 px (< textcheck 20), 30 px = 23
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.max_lines_visible = 2
