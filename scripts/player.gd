@@ -33,6 +33,25 @@ var alive := true
 var _mouse_recent := 0.0
 var model: Node3D
 var _swing: MeshInstance3D
+var _swing_mat: StandardMaterial3D
+var _swing_tw: Tween
+var _swing_cache := {}            # "r|arc" -> ArrayMesh
+## round 5 (A1.2): swing crescent. Outer edge = the swing reach r, band <= SWING_BAND m (18.8 px at 1080p; the
+## inner radius stays >= 85 % of the outer), tapering to a point at both ends; warm white #ffe9c0; 0.11 s.
+const SWING_COL := Color(1.0, 0.914, 0.753, 0.92)
+const SWING_BAND := 0.27
+const SWING_Y := 0.75             # blade height (m)
+const SWING_HOLD := 0.06
+const SWING_FADE := 0.05
+## round 5 (A2.2, SOUND 4 item 2): footsteps. One step per STEP_DIST metres walked on the ground (6 m/s -> one every
+## 0.15 s, so an 8 m walk gives 8-9 steps), alternating step1 / step2 at -14 dB, pitch 0.92-1.08 from an own RNG;
+## none while dashing or slower than 1 m/s.
+const STEP_DIST := 0.9
+const STEP_DB := -14.0
+var _steps_rng := RandomNumberGenerator.new()
+var _step_acc := STEP_DIST - 0.35
+var _step_alt := 0
+var steps_played := 0             # count for the side checks
 
 func _ready() -> void:
 	add_child(FX.blob_shadow(0.95))   # round 4 (A2.4): ground shadow, about 1.2x the hero's width
@@ -40,17 +59,22 @@ func _ready() -> void:
 	dash_charges = Game.dash_charges
 	model = Clay.figure("player")
 	add_child(model)
-	# swing flash mesh (hidden)
+	# swing flash (hidden). Round 5 (A1.2, QA 3 bug 7 / QA 4 bug 3): a thin warm-white CRESCENT lying flat at blade
+	# height along the outer edge of the swing (was a pale 1.8 m cone, a 150x190 px wedge over the hero).
 	_swing = MeshInstance3D.new()
-	var cm := CylinderMesh.new(); cm.top_radius = 1.8; cm.bottom_radius = 0.1; cm.height = 0.1
-	_swing.mesh = cm
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = Color(1,1,1,0.5); sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_swing.material_override = sm
+	_swing_mat = StandardMaterial3D.new()
+	_swing_mat.albedo_color = SWING_COL
+	_swing_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_swing_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_swing_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_swing_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_swing_mat.render_priority = 6
+	_swing.material_override = _swing_mat
+	_swing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_swing.visible = false
-	_swing.rotation.x = deg_to_rad(90)
+	_swing.position.y = SWING_Y
 	add_child(_swing)
+	_steps_rng.seed = 5150
 	# collider
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new(); cap.radius = 0.3; cap.height = 1.2
@@ -97,6 +121,7 @@ func _physics_process(delta: float) -> void:
 		velocity = move_dir * sp
 
 	move_and_slide()
+	_footsteps(delta)
 	if model and face != Vector3.ZERO:
 		model.rotation.y = atan2(face.x, face.z)
 
@@ -106,6 +131,24 @@ func _physics_process(delta: float) -> void:
 
 	# plea passive refill is tiny; mostly from hits
 	Game.add_plea(delta * 1.5)
+
+## round 5 (A2.2): a step every STEP_DIST metres actually travelled on foot (real velocity, so walls and the slow
+## attack walk count right); nothing while dashing or below 1 m/s; the first step comes 0.35 m after a standstill
+func _footsteps(delta: float) -> void:
+	if dashing:
+		_step_acc = 0.0
+		return
+	var v := get_real_velocity(); v.y = 0.0
+	var sp := v.length()
+	if sp <= 1.0:
+		_step_acc = STEP_DIST - 0.35
+		return
+	_step_acc += sp * delta
+	if _step_acc >= STEP_DIST:
+		_step_acc -= STEP_DIST
+		_step_alt = 1 - _step_alt
+		steps_played += 1
+		Audio.play("step%d" % (_step_alt + 1), _steps_rng.randf_range(0.92, 1.08), STEP_DB)
 
 func dash_charges_total() -> int:
 	return Game.dash_charges
@@ -197,7 +240,7 @@ func _attack() -> void:
 	var base: float = [10.0, 10.0, 16.0][combo_step - 1]
 	base = Game.damage(base)
 	var heavy := combo_step == 3
-	_swing_fx(1.7)
+	_swing_fx(1.9, 120.0)
 	_anim(["attack","attack2","attack3"][combo_step - 1], 2.0)
 	# round 4 (A3.3, SOUND 3 item 1): hit / heavy only when the swing connects, else an airy whiff (-6 dB);
 	# the heavy third swing uses its own sound (audio/sfx/heavy.ogg was loaded but never played before)
@@ -210,7 +253,7 @@ func _dash_strike() -> void:
 	dash_did_strike = true
 	attack_lock = 0.18
 	var base := Game.damage(18.0)
-	_swing_fx(2.0)
+	_swing_fx(2.1, 130.0)
 	_anim("attack3", 2.2)
 	if _hit_arc(global_position, face, 2.1, deg_to_rad(130), base, true, "attack"): Audio.play("heavy")
 	else: Audio.play("whiff", 1.1, -6.0)
@@ -218,7 +261,7 @@ func _dash_strike() -> void:
 func _special() -> void:
 	special_cd = 0.9
 	attack_lock = 0.3
-	_swing_fx(2.4)
+	_swing_fx(2.4, 180.0)
 	_anim("attack3", 1.8)
 	Audio.play("special")
 	Juice.shake(0.04, 0.12)
@@ -376,12 +419,57 @@ func _flash_white() -> void:
 func _set_flash(n: Node, v: float) -> void:
 	Clay.flash(n, Color(1,1,1), 2.0 * v if v > 0.5 else 0.0)
 
-func _swing_fx(r: float) -> void:
+func _swing_fx(r: float, arc_deg := 120.0) -> void:
 	if not _swing: return
+	var key := "%.2f|%d" % [r, int(arc_deg)]
+	if not _swing_cache.has(key): _swing_cache[key] = swing_mesh(r, arc_deg)
+	_swing.mesh = _swing_cache[key]
 	_swing.visible = true
-	_swing.scale = Vector3(r/1.8, 1, r/1.8)
-	_swing.rotation.y = atan2(face.x, face.z)
-	get_tree().create_timer(0.09).timeout.connect(func(): if is_instance_valid(_swing): _swing.visible = false)
+	_swing.rotation = Vector3(0, atan2(face.x, face.z), 0)
+	_swing_mat.albedo_color = SWING_COL
+	if _swing_tw: _swing_tw.kill()
+	_swing_tw = create_tween().set_ignore_time_scale(true)   # hitstop must not stretch the flash
+	_swing_tw.tween_interval(SWING_HOLD)
+	_swing_tw.tween_property(_swing_mat, "albedo_color:a", 0.0, SWING_FADE)
+	_swing_tw.tween_callback(func(): if is_instance_valid(_swing): _swing.visible = false)
+
+## flat crescent in the XZ plane, centred on +Z (the facing after rotation.y = atan2(face.x, face.z)): outer radius r,
+## inner radius r - band at the middle, meeting the outer edge at both ends (a crescent, not a wedge)
+static func swing_mesh(r: float, arc_deg: float) -> ArrayMesh:
+	var band := minf(SWING_BAND, r * 0.15)
+	var segs := 28
+	var half := deg_to_rad(arc_deg) * 0.5
+	var verts := PackedVector3Array()
+	var idx := PackedInt32Array()
+	for i in segs + 1:
+		var u := float(i) / segs
+		var a := -half + u * 2.0 * half
+		var w := band * sin(PI * u)            # 0 at both tips, full band at the middle
+		var dir := Vector3(sin(a), 0, cos(a))
+		verts.append(dir * r)
+		verts.append(dir * (r - w))
+		if i > 0:
+			var b := (i - 1) * 2
+			idx.append_array([b, b + 1, b + 2, b + 1, b + 3, b + 2])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_INDEX] = idx
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+## world-space triangles of the crescent that is showing (empty when hidden): the side checks project them
+func swing_tris() -> Array:
+	var out := []
+	if not _swing or not _swing.visible or _swing.mesh == null: return out
+	var a: Array = _swing.mesh.surface_get_arrays(0)
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var xf := _swing.global_transform
+	for i in range(0, ix.size(), 3):
+		out.append([xf * v[ix[i]], xf * v[ix[i + 1]], xf * v[ix[i + 2]]])
+	return out
 
 func _process(_d: float) -> void:
 	_physics_reclaim()
