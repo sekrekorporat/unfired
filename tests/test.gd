@@ -51,7 +51,7 @@ func _ready() -> void:
 	var vsz := get_viewport().get_visible_rect().size
 	print("viewport %dx%d" % [int(vsz.x), int(vsz.y)])
 	# round 6 (spec 6 M1.2): the scripted run is the SHORT run (8 stops, every plane once); the full run is 13 stops
-	preload("res://scripts/run.gd").default_short = true
+	preload("res://scripts/run.gd").default_short = not ("--full-run" in OS.get_cmdline_user_args())   # --full-run: the 13 stops
 	main = preload("res://scripts/main.gd").new()
 	main.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(main)
@@ -598,7 +598,7 @@ func _run() -> void:
 	var doors_seen := 0; var doors_carded := 0
 	var doors_fight := 0; var doors_listed := 0; var doors_walked := false   # round 5 (M3)
 	var guard := 0
-	while run.idx < run.stops.size() - 1 and guard < 600:   # round 5: the receive moment (1.6 s) adds loop turns
+	while run.idx < run.stops.size() - 1 and guard < 1200:   # round 5: the receive moment (1.6 s) adds loop turns
 		guard += 1
 		match run.awaiting:
 			"doors":
@@ -688,6 +688,7 @@ func _run() -> void:
 				else:
 					await _wait(4)
 
+	print("ROOMS loop ended: idx %d of %d, awaiting '%s', modal '%s', guard %d" % [run.idx, run.stops.size(), run.awaiting, main.ui._modal_name, guard])
 	_ok(doors_seen > 0 and doors_carded == 0, "doors: no talk card (%d door screens, %d with a card)" % [doors_seen, doors_carded])
 	_ok(doors_fight > 0 and doors_listed == 0, "no 'Choose a Door' list on a fight room (%d fight-room door offers, %d with the list)" % [doors_fight, doors_listed])
 	_ok(doors_walked, "the doors were walked to at least once on the route")
@@ -1278,7 +1279,7 @@ func _plane_route_checks(run) -> void:
 	var ffirst := []
 	for i in full.size():
 		if bool(full[i].get("first", false)) and String(full[i].type) != "boss": ffirst.append(i)
-	_ok(shown == firsts and ffirst == [0, 3, 6, 9] and full.size() == 13 and run.stops.size() == 8,
+	_ok(shown == firsts and ffirst == [0, 3, 6, 9] and full.size() == 13 and run.stops.size() == (8 if run.short_run else 13),
 		"plane card shown at stops %s (short run firsts %s; full plan firsts %s of %d stops) with the right name ('%s')" % [str(shown), str(firsts), str(ffirst), full.size(), run.card.last_lines[0] if run.card.last_lines.size() else ""])
 	_ok(_card_full_alive == 0, "0 enemies alive while a card is at full alpha (%d frames)" % _card_full_alive)
 	var want4 := "II · Smoke Chamber  2/3"
