@@ -703,7 +703,20 @@ func _run() -> void:
 	print("ROUTE_TIME %d stops before the boss in %.0f s of game time (%.1f s per stop, scripted test) -> full run: 12 stops about %.0f s + the boss" % [run.stops.size() - 1, route_s, per_stop, per_stop * 12.0])
 	# round 6 (M1.3): the Kiln Mouth card holds first, the Kilnwarden steps in when its hold ends
 	var boss = null
+	var esc_done := false
 	for f in 300:
+		if not esc_done and run.card.at_full():
+			# (M1.3) Esc still works under the card: the pause menu opens, the card hides and holds its clock, then resumes
+			esc_done = true
+			var t0: float = run.card.t
+			await _tap(KEY_ESCAPE)
+			var held_ok: bool = get_tree().paused and main.ui._modal_name == "pause" and not run.card._root.visible
+			await _wait(20)
+			var t1: float = run.card.t
+			await _tap(KEY_ESCAPE)
+			await _wait(4)
+			_ok(held_ok and absf(t1 - t0) < 0.2 and not get_tree().paused and run.card.active(),
+				"Esc under the plane card (Kiln Mouth): pause menu opens, the card hides and holds (t %.2f -> %.2f over 20 paused frames), the game resumes on Esc (paused=%s)" % [t0, t1, get_tree().paused])
 		boss = get_tree().get_first_node_in_group("boss")
 		if boss != null and not run.card.active(): break
 		await _wait(1)
