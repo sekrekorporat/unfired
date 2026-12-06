@@ -32,6 +32,15 @@ var boss: Kilnwarden = null
 var _room_nodes := []
 var finished := false
 var fav_at_start := ""
+## Round 6 (spec 6 M1.2): the short run (8 stops, one or two per plane) for tests and shots. Set `short_run` on the
+## node before begin(), or `RunScript.default_short = true` once (the scripted test), or pass the user arg --short-run.
+var short_run := false
+static var default_short := false
+## Round 6 (spec 6 M1.3): the plane card layer (scripts/plane_card.gd), made in begin()
+const PlaneCardT := preload("res://scripts/plane_card.gd")
+const Planes := preload("res://scripts/planes.gd")
+var card = null
+var _card_tok := 0
 
 func _ready() -> void:
 	add_to_group("run")
@@ -41,24 +50,20 @@ func begin(the_world: Node3D, the_ui) -> void:
 	ui = the_ui
 	Game.new_run()
 	Audio.music("run")
+	if default_short or "--short-run" in OS.get_cmdline_user_args(): short_run = true
+	card = PlaneCardT.new()
+	card.ui = ui
+	add_child(card)
 	_build_plan()
 	_spawn_player()
 	idx = -1
 	_next_stop()
 
 func _build_plan() -> void:
-	# 8-10 rooms: combats + 1 elite + 1 shop + 1 heal + 1 fate-gate + boss.
-	stops = [
-		{"type":"combat","enemies":["lunger","lunger","lobber"]},
-		{"type":"combat","enemies":["lunger","brute","lobber"]},
-		{"type":"shop"},
-		{"type":"combat","enemies":["lobber","lobber","exploder","lunger"]},
-		{"type":"elite"},
-		{"type":"heal"},
-		{"type":"fate"},
-		{"type":"combat","enemies":["brute","exploder","lunger","lobber"]},
-		{"type":"boss"},
-	]
+	# round 6 (spec 6 M1.2, sean msg 38336): one run = one firing, four kiln planes (scripts/planes.gd):
+	# 13 stops (I: 2 fights + shop · II: fight, elite, heal · III: 2 fights + Fate · IV: 2 fights + shop · boss);
+	# the short run has 8 (one or two per plane)
+	stops = Planes.plan(short_run)
 
 func _spawn_player() -> void:
 	player = preload("res://scripts/player.gd").new()
@@ -78,18 +83,55 @@ func _next_stop() -> void:
 	_build_room(s.type)
 	# round 4 (QA 3 late S2): the last room's talk card never carries into the next room
 	if ui and ui.has_method("hide_dialogue"): ui.hide_dialogue()
+	# round 6 (spec 6 M1.3): the first stop of a plane (and the Kiln Mouth) opens with the plane card; a fight's
+	# enemies spawn when the card's hold ends (0.4 s fade-in + 2.5 s hold, game time), never under the full card
+	var delay := 0.0
+	if bool(s.get("first", false)) and card != null:
+		card.show_card(idx, Planes.card_lines(s), Planes.of(s).glow)
+		delay = card.FADE_IN + card.HOLD
 	match s.type:
-		"combat": _start_combat(s.enemies)
-		"elite": _start_combat(["elite"])
+		"combat": _start_combat_after(s.enemies, delay)
+		"elite": _start_combat_after(["elite"], delay)
 		"shop": _open_shop()
 		"heal": _open_heal()
 		"fate": _open_fate()
-		"boss": _start_boss()
+		"boss": _start_boss_after(delay)
 	emit_signal("state_changed", "%s (room %d/%d)" % [s.type, idx+1, stops.size()])
-	if ui: ui.set_room_label("Room %d/%d — %s" % [idx+1, stops.size(), String(s.type).capitalize()])
+	# round 6 (spec 6 M1.4): the label names the plane and the room in it ("II · Smoke Chamber  1/3"; boss "Kiln Mouth")
+	var lbl := room_label_for(s)
+	if ui: ui.set_room_label(lbl)
+	if card != null and ui != null and ui.get("room_lbl") != null:
+		var rl: Label = ui.room_lbl
+		card.set_cone(int(s.get("plane", 0)), String(s.type) == "boss", lbl, rl.get_theme_font("font"), rl.get_theme_font_size("font_size"))
+
+## Round 6 (spec 6 M1.4): the full form when it fits the label box at 1920x1080 (1920 px wide, 24 px margin each
+## side, cone 44 px), else the short form "II · Smoke  1/3".
+func room_label_for(s: Dictionary) -> String:
+	var full := Planes.room_label(s, "full")
+	if ui == null or ui.get("room_lbl") == null: return full
+	var rl: Label = ui.room_lbl
+	var f: Font = rl.get_theme_font("font")
+	if f == null: return full
+	var w := f.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, rl.get_theme_font_size("font_size")).x
+	return full if w <= 1920.0 - 48.0 - 2.0 * 44.0 else Planes.room_label(s, "tiny")
+
+## Round 6 (spec 6 M1.3): start a fight after `delay` seconds of game time (a pause holds it); a stale timer from a
+## room that was left in the meantime does nothing.
+func _start_combat_after(types: Array, delay: float) -> void:
+	if delay <= 0.0 or not is_inside_tree():
+		_start_combat(types); return
+	awaiting = "card"
+	_set_exit(false)
+	_card_tok += 1
+	var tok := _card_tok
+	var my_idx := idx
+	get_tree().create_timer(delay, false).timeout.connect(func():
+		if tok != _card_tok or my_idx != idx or finished: return
+		_start_combat(types))
 
 # ---------- room geometry ----------
 func _clear_room() -> void:
+	_card_tok += 1
 	for n in _room_nodes:
 		if is_instance_valid(n): n.queue_free()
 	_room_nodes.clear()
@@ -101,7 +143,7 @@ func _clear_room() -> void:
 
 func _build_room(type: String) -> void:
 	var h := ROOM * 0.5
-	var biome: String = Env.biome_for(idx, type)
+	var biome: String = Env.biome_for(idx, type, stops[idx] if idx >= 0 and idx < stops.size() else {})
 	for n in Env.build(world, type, biome, ROOM, idx * 7 + randi() % 1000):
 		_room_nodes.append(n)
 		# round 5 (M3.2): a gate frame tagged by env.gd becomes a reward door (dark until the room offers it)
@@ -110,6 +152,7 @@ func _build_room(type: String) -> void:
 			d.index = int(n.get_meta("door")); d.gate = n
 			for c in n.get_children():
 				if c.is_in_group("exit_veil"): d.veil = c
+				elif c.is_in_group("exit_spill"): d.spill = c
 				elif c is OmniLight3D: d.light = c
 			doors.append(d)
 	doors.sort_custom(func(a, b): return a.index < b.index)
@@ -212,6 +255,8 @@ func _light_doors() -> bool:
 		var d = doors[slots[j]]
 		d.reward = pending_doors[j]; d.pick = j
 		d.set_lit(true)
+		# round 6 (spec 6 M3 / SOUND 5 package): a soft chime per lit door (SIDE A's audio.gd provides it)
+		if Audio.has_method("reward_door"): Audio.reward_door(d.index, d.threshold())
 	if ui and ui.has_method("hide_dialogue"):
 		ui.hide_dialogue()   # as the list did (round 4, QA 3 late S2): no stale talk card over the doors
 	_door_was_talking = false
@@ -250,6 +295,7 @@ func choose_door(i: int) -> void:
 	if i < 0 or i >= pending_doors.size(): i = 0
 	var d = pending_doors[i]
 	awaiting = ""
+	if Audio.has_method("reward_choose"): Audio.reward_choose()   # round 6 (M3)
 	_unlight_doors()
 	if ui: ui.hide_doors()
 	match d.type:
@@ -342,6 +388,7 @@ func _choose_boon_now(i: int) -> void:
 ## it, close it, then call `then` (the next room, or the duo line first).
 func _receive(boon_name: String, god: String, rarity: String, then: Callable) -> void:
 	awaiting = "receive"
+	if Audio.has_method("reward_boon"): Audio.reward_boon(rarity)   # round 6 (M3)
 	_recv_tok += 1
 	var tok := _recv_tok
 	ui.show_receive(boon_name, god, rarity)
@@ -383,6 +430,7 @@ func shop_buy(i: int) -> void:
 	]
 	if i >= 0 and i < items.size() and Game.obols >= items[i].cost:
 		Game.add_obols(-items[i].cost)
+		if Audio.has_method("reward_buy"): Audio.reward_buy()   # round 6 (M3)
 		match items[i].act:
 			"heal": Game.heal(30)
 			"life": Game.second_firings += 1
@@ -395,7 +443,8 @@ func shop_buy(i: int) -> void:
 func shop_leave() -> void:
 	if awaiting != "shop": return
 	awaiting = ""
-	if ui: ui.hide_shop()
+	if ui: ui.hide_shop()   # round 6 (M0.2): closes the shop modal whether the button or code asked
+	if ui and String(ui.get("_modal_name")) == "shop": ui._close_modal()
 	_offer_continue()   # round 5 (M3.6): leave by the centre door ("Onward")
 
 func _open_heal() -> void:
@@ -414,6 +463,8 @@ func _open_fate() -> void:
 func decide_fate(accept: bool) -> void:
 	if awaiting != "fate": return
 	awaiting = ""
+	# round 6 (spec 6 M0.2, QA 5 bug 5): a call from code closes the Fate Gate too (only its buttons did)
+	if ui and String(ui.get("_modal_name")) == "fate": ui._close_modal()
 	if accept:
 		Game.hurt(Game.max_hp * 0.2)
 		curse_left = 3
@@ -425,8 +476,19 @@ func decide_fate(accept: bool) -> void:
 func _offer_continue() -> void:
 	awaiting = "doors"
 	pending_doors = [{"type":"continue","label":"Onward","short":"Onward"}]
+	# round 6 (spec 6 M1.6): the last stop of planes I-III names the chamber ahead ("To the Smoke Chamber")
+	var nxt := next_plane_name()
+	if nxt != "": pending_doors = [{"type":"continue","label":"To the " + nxt,"short":"To the " + nxt}]
 	# round 5 (spec 5 M3.6): the centre door lights with an "Onward" mark; rooms without reward doors keep the list
 	if not _light_doors() and ui: ui.show_doors(pending_doors)
+
+## The next plane's short name when the current stop is the last of its plane and a new plane follows ("" otherwise;
+## the boss is not a plane).
+func next_plane_name() -> String:
+	if idx < 0 or idx + 1 >= stops.size(): return ""
+	var a: Dictionary = stops[idx]; var b: Dictionary = stops[idx + 1]
+	if String(b.get("type", "")) == "boss" or int(b.get("plane", 0)) == int(a.get("plane", 0)): return ""
+	return String(Planes.of(b).short)
 
 func take_continue() -> void:
 	if awaiting != "doors": return
@@ -436,6 +498,18 @@ func take_continue() -> void:
 	_advance()
 
 # ---------- boss ----------
+## Round 6 (spec 6 M1.3): the Kiln Mouth card holds first; the Kilnwarden steps in when its hold ends.
+func _start_boss_after(delay: float) -> void:
+	if delay <= 0.0 or not is_inside_tree():
+		_start_boss(); return
+	awaiting = "card"
+	_card_tok += 1
+	var tok := _card_tok
+	var my_idx := idx
+	get_tree().create_timer(delay, false).timeout.connect(func():
+		if tok != _card_tok or my_idx != idx or finished: return
+		_start_boss())
+
 func _start_boss() -> void:
 	awaiting = ""
 	Audio.music("boss")
