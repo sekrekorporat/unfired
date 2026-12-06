@@ -304,8 +304,17 @@ func _roll_rarity() -> String:
 	elif r < 0.96: return "epic"
 	return "heroic"
 
+## Round 6 (spec 6 M0.1, QA 5 bug 2): a REAL click on a boon card crashed Godot (signal 11) because the pick tore the
+## card down (hide_boons -> modal freed, receive card built) inside the card's own `pressed` signal, while the GUI was
+## still delivering the mouse release. The pick now only claims the choice here and does the rest one frame later.
 func choose_boon(i: int) -> void:
 	if awaiting != "boons": return
+	awaiting = "boon_pick"
+	_choose_boon_now.call_deferred(i)
+
+func _choose_boon_now(i: int) -> void:
+	if awaiting != "boon_pick": return
+	awaiting = ""
 	if i < 0 or i >= pending_boons.size(): i = 0
 	var c = pending_boons[i]
 	Game.add_boon(c.boon, c.rarity, 1)
