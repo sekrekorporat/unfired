@@ -26,6 +26,14 @@ const BIOMES_R4 := {
 	"frost": {"name":"Rime Gardens", "floor":Color(0.17,0.32,0.38), "grout":Color(0.03,0.07,0.11), "glow":Color(0.45,0.88,1.0), "wall":Color(0.24,0.31,0.42), "trim":Color(0.92,0.76,0.36), "abyss":Color(0.15,0.42,0.85), "amb":Color(0.38,0.48,0.62), "sun":Color(0.86,0.95,1.0), "fog":Color(0.07,0.14,0.26), "weather":"frost", "glow_amt":0.30, "braz_r":4.0},
 	"heart": {"name":"Heart of the Kiln", "floor":Color(0.12,0.13,0.16), "grout":Color(0.02,0.02,0.03), "glow":Color(1.0,0.52,0.10), "wall":Color(0.13,0.11,0.12), "trim":Color(0.92,0.62,0.22), "abyss":Color(1.0,0.32,0.04), "amb":Color(0.30,0.27,0.34), "sun":Color(1.0,0.82,0.68), "fog":Color(0.09,0.05,0.04), "weather":"embers", "glow_amt":0.7, "stone":Color(0.16,0.15,0.17), "plinth":Color(0.17,0.16,0.18), "braz_r":4.5},
 	"hub":   {"name":"The Potter's Workshop", "floor":Color(0.24,0.27,0.30), "grout":Color(0.05,0.05,0.07), "glow":Color(1.0,0.72,0.35), "wall":Color(0.17,0.17,0.22), "trim":Color(0.92,0.74,0.38), "abyss":Color(0.42,0.20,0.62), "amb":Color(0.36,0.40,0.52), "sun":Color(1.0,0.86,0.72), "fog":Color(0.06,0.06,0.10), "weather":"motes", "glow_amt":0.15, "stone":Color(0.21,0.22,0.26), "plinth":Color(0.22,0.23,0.27), "braz_r":4.0},
+	# round 6 (spec 6 M1.5, sean msg 38336): the four kiln planes. I greenware = pale dry clay, pale hairline cracks
+	# (grout lighter than the floor), daylight through vents, drying racks, steam; II burnout = soot-black chamber,
+	# orange glow, smoke, soot streaks + quartz-crack lines; III bisque / IV glaze = palette only this round (round 7
+	# dresses them). The contrast rule (figures dE >= 30 against the floor) wins over these hex targets.
+	"greenware": {"name":"The Drying Racks", "floor":Color(0.34,0.33,0.30), "grout":Color(0.459,0.439,0.40), "glow":Color(1.0,0.859,0.62), "wall":Color(0.302,0.29,0.271), "trim":Color(0.722,0.62,0.459), "abyss":Color(0.75,0.42,0.18), "amb":Color(0.439,0.459,0.498), "sun":Color(1.0,0.93,0.84), "fog":Color(0.102,0.102,0.102), "weather":"steam", "glow_amt":0.15, "stone":Color(0.27,0.26,0.245), "plinth":Color(0.29,0.28,0.26), "braz_r":4.0, "biome_props":"racks"},
+	"burnout":   {"name":"The Smoke Chamber", "floor":Color(0.13,0.12,0.14), "grout":Color(0.039,0.035,0.043), "glow":Color(1.0,0.451,0.149), "wall":Color(0.102,0.09,0.11), "trim":Color(0.361,0.259,0.20), "abyss":Color(1.0,0.32,0.06), "amb":Color(0.302,0.278,0.361), "sun":Color(1.0,0.80,0.66), "fog":Color(0.071,0.063,0.078), "fog_d":0.0075, "weather":"smoke", "glow_amt":0.45, "stone":Color(0.12,0.11,0.13), "plinth":Color(0.13,0.12,0.14), "braz_r":4.0, "biome_props":"soot"},
+	"bisque":    {"name":"The Bisque Terraces", "floor":Color(0.30,0.32,0.31), "grout":Color(0.06,0.06,0.06), "glow":Color(1.0,0.48,0.10), "wall":Color(0.24,0.25,0.25), "trim":Color(0.851,0.549,0.451), "abyss":Color(1.0,0.38,0.05), "amb":Color(0.40,0.42,0.44), "sun":Color(1.0,0.86,0.70), "fog":Color(0.12,0.11,0.10), "weather":"ash", "glow_amt":0.35, "braz_r":4.0},
+	"glaze":     {"name":"The Glaze Fire", "floor":Color(0.18,0.22,0.25), "grout":Color(0.03,0.04,0.06), "glow":Color(1.0,0.40,0.12), "wall":Color(0.15,0.17,0.22), "trim":Color(0.80,0.46,0.24), "abyss":Color(0.9,0.22,0.08), "amb":Color(0.32,0.40,0.55), "sun":Color(1.0,0.88,0.78), "fog":Color(0.05,0.07,0.11), "weather":"embers", "glow_amt":0.55, "stone":Color(0.15,0.17,0.21), "plinth":Color(0.16,0.18,0.22), "braz_r":4.0},
 }
 ## MAIN 4 pass 2: kiln floor/stone/plinth x0.72. The first renders (iter_04/shots/dev_a) put the 02_combat floor at
 ## (92,111,129) = value 0.51 (spec A2 target 0.20-0.35) and the pale lungers at dE 27-29 against it (do-not-break >= 30).
@@ -40,8 +48,11 @@ static func pal(biome: String) -> Dictionary:
 	if palette_override.has(biome): return palette_override[biome]
 	return BIOMES.get(biome, BIOMES["kiln"])
 
-static func biome_for(idx: int, type: String) -> String:
+## Round 6 (spec 6 M1.5): a run stop carries its plane's biome (scripts/planes.gd); the old room-index split stays as
+## the fallback for callers without a stop.
+static func biome_for(idx: int, type: String, stop := {}) -> String:
 	if type == "boss": return "heart"
+	if stop.has("biome"): return String(stop.biome)
 	if idx <= 2: return "kiln"
 	if idx <= 5: return "ash"
 	return "frost"
@@ -206,18 +217,42 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	var plinth_m := Clay.mat(B.plinth, 0.4, true, 0.02) if B.has("plinth") else trim_m
 
 	# --- back walls (north z=-h, west x=-h): colonnade ---
+	var props_kind := String(B.get("biome_props", ""))
 	for side in ["n", "w"]:
-		var wall := MeshInstance3D.new()
-		var wb := BoxMesh.new(); wb.size = Vector3(size + 1.6, 4.2, 0.8)
-		wall.mesh = wb; wall.material_override = wall_dark
 		var wp := Vector3(0, 2.1, -h - 0.9) if side == "n" else Vector3(-h - 0.9, 2.1, 0)
-		add.call(wall, wp)
-		if side == "w": wall.rotation.y = PI / 2
-		# frieze band
-		var fr := MeshInstance3D.new(); var fb := BoxMesh.new(); fb.size = Vector3(size + 1.8, 0.45, 1.0)
-		fr.mesh = fb; fr.material_override = trim_m
-		add.call(fr, wp + Vector3(0, 1.9, 0))
-		if side == "w": fr.rotation.y = PI / 2
+		# round 6 (spec 6 M2, QA 5 bug 3): the north wall is built in segments with a 2.6 m gap behind each reward gate
+		# (the veil used to sit INSIDE the wall box, so a lit door read as a dark wall under a floating emblem), and the
+		# frieze stops 0.3 m short of each gate's 4.2 m lintel. Behind each gap: a backdrop 1.5 m deeper (wall x 0.5)
+		# with side cheeks, so a dark door reads as a dark opening and a lit one as a glowing doorway.
+		var cuts: Array = []
+		var fcuts: Array = []
+		if side == "n" and gates.size() > 1:
+			for gx in gates:
+				cuts.append([float(gx) - 1.3, float(gx) + 1.3]); fcuts.append([float(gx) - 2.4, float(gx) + 2.4])
+		for seg in _segments(-(size + 1.6) * 0.5, (size + 1.6) * 0.5, cuts):
+			var wall := MeshInstance3D.new()
+			var wb := BoxMesh.new(); wb.size = Vector3(seg[1] - seg[0], 4.2, 0.8)
+			wall.mesh = wb; wall.material_override = wall_dark
+			wall.add_to_group("wall_mesh")
+			add.call(wall, wp + (Vector3((seg[0] + seg[1]) * 0.5, 0, 0) if side == "n" else Vector3(0, 0, (seg[0] + seg[1]) * 0.5)))
+			if side == "w": wall.rotation.y = PI / 2
+		for seg in _segments(-(size + 1.8) * 0.5, (size + 1.8) * 0.5, fcuts):
+			var fr := MeshInstance3D.new(); var fb := BoxMesh.new(); fb.size = Vector3(seg[1] - seg[0], 0.45, 1.0)
+			fr.mesh = fb; fr.material_override = trim_m
+			fr.add_to_group("wall_mesh")
+			add.call(fr, wp + Vector3(0, 1.9, 0) + (Vector3((seg[0] + seg[1]) * 0.5, 0, 0) if side == "n" else Vector3(0, 0, (seg[0] + seg[1]) * 0.5)))
+			if side == "w": fr.rotation.y = PI / 2
+		if side == "n":
+			var back_m := Clay.mat(B.wall * 0.5, 0.3, true, 0.02)
+			for c in cuts:
+				var gx: float = (c[0] + c[1]) * 0.5
+				var bd := Clay._mi(Clay._box(Vector3(2.9, 4.4, 0.2)), back_m)
+				add.call(bd, Vector3(gx, 2.2, -h - 2.4))
+				for sx in [-1.0, 1.0]:
+					var ck := Clay._mi(Clay._box(Vector3(0.2, 4.4, 1.3)), back_m)
+					add.call(ck, Vector3(gx + sx * 1.4, 2.2, -h - 1.8))
+				var top := Clay._mi(Clay._box(Vector3(2.9, 0.3, 1.3)), back_m)
+				add.call(top, Vector3(gx, 4.35, -h - 1.8))
 		# columns every 3 m
 		var n := int(size / 3.0)
 		for i in n + 1:
@@ -230,6 +265,18 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 			var t := -h + (i + 0.5) * (size / n)
 			if side == "n" and (abs(t) < 2.0 or near_gate.call(t, 2.2)): continue
 			var np := Vector3(t, 0, -h - 0.45) if side == "n" else Vector3(-h - 0.45, 0, t)
+			if props_kind == "racks":
+				# round 6 (spec 6 M1.5, plane I): drying racks of unfired pots in place of banners / urn niches
+				var rk := _drying_rack(rng)
+				rk.add_to_group("drying_rack")
+				if side == "w": rk.rotation.y = PI / 2
+				add.call(rk, np + (Vector3(0, 0, 0.32) if side == "n" else Vector3(0.32, 0, 0)))
+				continue
+			if props_kind == "soot":
+				# round 6 (spec 6 M1.5, plane II): a soot streak climbs the wall above every niche
+				var st := _soot_streak(B, rng)
+				if side == "w": st.rotation.y = PI / 2
+				add.call(st, np + (Vector3(0, 0, -0.03) if side == "n" else Vector3(-0.03, 0, 0)))
 			if rng.randf() < 0.5:
 				var ban := _banner(B, rng)
 				if side == "w": ban.rotation.y = PI / 2
@@ -282,6 +329,22 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	# --- braziers in the four corners ---
 	for c in [Vector3(-h + 1.0, 0, -h + 1.0), Vector3(h - 1.0, 0, -h + 1.0), Vector3(-h + 1.0, 0, h - 1.0), Vector3(h - 1.0, 0, h - 1.0)]:
 		add.call(_brazier(B, stone_m, trim_m), c)
+		if props_kind == "soot":
+			if c.z < 0.0: add.call(_soot_streak(B, rng), Vector3(c.x, 0, -h - 0.48))   # north wall above the brazier
+			if c.x < 0.0:
+				var sw := _soot_streak(B, rng); sw.rotation.y = PI / 2
+				add.call(sw, Vector3(-h - 0.48, 0, c.z))                            # west wall above the brazier
+	if props_kind == "soot" and type in ["combat", "elite"]:
+		# round 6 (spec 6 M1.5, plane II): 3-5 quartz-crack lines in the floor, each pulsing on its own clock
+		var CrackT := load("res://scripts/crack_line.gd")
+		var nc := rng.randi_range(3, 5)
+		var spots := [Vector3(-5.5, 0, -3.0), Vector3(4.0, 0, -5.0), Vector3(-2.0, 0, 3.5), Vector3(6.5, 0, 2.0), Vector3(-8.0, 0, 6.0)]
+		for i in nc:
+			var cl: Node3D = CrackT.new()
+			cl.setup(B.glow, rng.randf_range(3.0, 6.0), seed_v * 31 + i)
+			cl.rotation.y = rng.randf() * TAU
+			cl.add_to_group("crack_line")
+			add.call(cl, spots[i] + Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0)))
 
 	# --- set dressing along the edges ---
 	var props := 12 if type != "boss" else 8
@@ -347,6 +410,46 @@ static func build(parent: Node3D, type: String, biome: String, size: float, seed
 	return nodes
 
 # ------------------------------------------------------------------------------------------
+## [a, b] minus the cut intervals, as a list of [from, to] pieces (pieces shorter than 0.05 m dropped)
+static func _segments(a: float, b: float, cuts: Array) -> Array:
+	var out := []
+	var x := a
+	var cs := cuts.duplicate(); cs.sort_custom(func(p, q): return p[0] < q[0])
+	for c in cs:
+		if c[0] - x > 0.05: out.append([x, c[0]])
+		x = max(x, c[1])
+	if b - x > 0.05: out.append([x, b])
+	return out
+
+## Round 6 (spec 6 M1.5, plane I): a drying rack, 2.4 m wide x 2.6 m high, 3 shelves, 4-6 unfired pots per shelf
+## (pale #C9BFAE, no glaze, no glow). Local x = along the wall, +z = into the room.
+static func _drying_rack(rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var wood := Clay.mat(Color(0.30, 0.22, 0.15), 0.25, true, 0.01)
+	var pale := Clay.mat(Color(0.788, 0.749, 0.682), 0.15, true, 0.02)
+	for sx in [-1.15, 1.15]:
+		for sz in [0.0, 0.42]:
+			n.add_child(Clay._mi(Clay._box(Vector3(0.08, 2.6, 0.08)), wood, Vector3(sx, 1.3, sz)))
+	for k in 3:
+		var y := 0.45 + k * 0.8
+		n.add_child(Clay._mi(Clay._box(Vector3(2.4, 0.06, 0.5)), wood, Vector3(0, y, 0.21)))
+		var cnt := rng.randi_range(4, 6)
+		for j in cnt:
+			var x: float = -0.95 + (1.9 / maxf(1.0, cnt - 1.0)) * j + rng.randf_range(-0.05, 0.05)
+			var prof = [Clay.AMPHORA, Clay.BELLY, Clay.BOWL][rng.randi() % 3]
+			var s := rng.randf_range(0.32, 0.46)
+			n.add_child(Clay.pot(prof, pale, Vector3(s, s, s), Vector3(x, y + 0.03, 0.21)))
+	return n
+
+## Round 6 (spec 6 M1.5, plane II): a dark vertical soot smear on a wall face, 0.6-1.2 m wide (wall colour x 0.5).
+static func _soot_streak(B: Dictionary, rng: RandomNumberGenerator) -> Node3D:
+	var n := Node3D.new()
+	var w := rng.randf_range(0.6, 1.2)
+	var m := Clay.mat(B.wall * 0.5, 0.05, false)
+	n.add_child(Clay._mi(Clay._box(Vector3(w, 2.4, 0.03)), m, Vector3(0, 2.6, 0.0)))
+	n.add_child(Clay._mi(Clay._box(Vector3(w * 0.55, 0.9, 0.03)), m, Vector3(rng.randf_range(-0.15, 0.15), 1.25, 0.0)))
+	return n
+
 static func _column(m: Material, trim: Material, tall: float, broken: bool, rng: RandomNumberGenerator, r := 0.38) -> Node3D:
 	var n := Node3D.new()
 	var ht := tall * (rng.randf_range(0.35, 0.6) if broken else 1.0)
@@ -439,6 +542,23 @@ static func _gate(B: Dictionary, m: Material, trim: Material) -> Node3D:
 	l.position = Vector3(0, 2.0, 1.2)
 	l.add_to_group("exit_light")
 	n.add_child(l)
+	# round 6 (spec 6 M2): a 2.4 x 2.0 m additive glow on the threshold, shown only while the door is lit (door.gd)
+	var sp := MeshInstance3D.new(); var spm := PlaneMesh.new(); spm.size = Vector2(2.4, 2.0)
+	sp.mesh = spm
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	var gt := GradientTexture2D.new(); gt.fill = GradientTexture2D.FILL_RADIAL; gt.fill_from = Vector2(0.5, 0.0); gt.fill_to = Vector2(0.5, 1.0)
+	var gr := Gradient.new(); gr.set_color(0, Color(1, 1, 1, 0.85)); gr.set_color(1, Color(1, 1, 1, 0.0)); gt.gradient = gr
+	sm.albedo_texture = gt
+	sm.albedo_color = B.glow.lightened(0.2)
+	sp.material_override = sm
+	sp.position = Vector3(0, 0.03, 1.0)
+	sp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sp.add_to_group("exit_spill")
+	sp.visible = false
+	n.add_child(sp)
 	return n
 
 static func _biome_prop(biome: String, B: Dictionary, rng: RandomNumberGenerator) -> Node3D:

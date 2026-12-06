@@ -100,6 +100,30 @@ static func weather(kind: String, ext: float) -> CPUParticles3D:
 			q.size = Vector2(0.07, 0.07)
 			q.material = _quad_mat(Color(0.7, 0.92, 1.0, 0.9), 1.5)
 			p.scale_amount_min = 0.5; p.scale_amount_max = 1.3
+		# round 6 (spec 6 M1.5): plane I steam = 24 pale wisps (#E6E6E0, alpha <= 0.22) rising 0.5 m/s, 3 s life, from
+		# the floor; plane II smoke = 30 dark wisps (#2B272E, alpha <= 0.30) rising 0.35 m/s, drifting +x 0.2 m/s, 4 s
+		"steam":
+			p.amount = 24; p.lifetime = 3.0
+			p.emission_box_extents = Vector3(ext * 0.8, 0.1, ext * 0.8)
+			p.position = Vector3(0, 0.15, 0)
+			p.direction = Vector3(0, 1, 0); p.spread = 8
+			p.gravity = Vector3.ZERO
+			p.initial_velocity_min = 0.45; p.initial_velocity_max = 0.55
+			q.size = Vector2(0.9, 1.3)
+			q.material = _wisp_mat(Color(0.902, 0.902, 0.878, 0.22))
+			p.scale_amount_min = 0.7; p.scale_amount_max = 1.3
+			p.color_ramp = _fade_ramp()
+		"smoke":
+			p.amount = 30; p.lifetime = 4.0
+			p.emission_box_extents = Vector3(ext * 0.8, 0.1, ext * 0.8)
+			p.position = Vector3(0, 0.2, 0)
+			p.direction = Vector3(0.5, 0.875, 0); p.spread = 6
+			p.gravity = Vector3.ZERO
+			p.initial_velocity_min = 0.38; p.initial_velocity_max = 0.42   # 0.35 m/s up + 0.2 m/s +x
+			q.size = Vector2(1.2, 1.6)
+			q.material = _wisp_mat(Color(0.169, 0.153, 0.18, 0.30))
+			p.scale_amount_min = 0.8; p.scale_amount_max = 1.4
+			p.color_ramp = _fade_ramp()
 		_:
 			p.amount = 60; p.lifetime = 6.0
 			p.emission_box_extents = Vector3(ext, 2.0, ext)
@@ -112,6 +136,27 @@ static func weather(kind: String, ext: float) -> CPUParticles3D:
 	p.emitting = true
 	p.preprocess = p.lifetime
 	return p
+
+## Round 6: a soft round wisp (billboard, alpha blended, unshaded) for steam / smoke; alpha = the colour's alpha.
+static func _wisp_mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	var gt := GradientTexture2D.new(); gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5); gt.fill_to = Vector2(0.5, 0.0)
+	var gr := Gradient.new(); gr.set_color(0, Color(1, 1, 1, 1)); gr.set_color(1, Color(1, 1, 1, 0)); gt.gradient = gr
+	m.albedo_texture = gt
+	m.albedo_color = c
+	return m
+
+## alpha 0 -> 1 -> 0 over a particle's life (wisps fade in and out)
+static func _fade_ramp() -> Gradient:
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0)); g.set_color(1, Color(1, 1, 1, 0))
+	g.add_point(0.3, Color(1, 1, 1, 1)); g.add_point(0.7, Color(1, 1, 1, 1))
+	return g
 
 ## Brazier / torch flame at local origin.
 static func flame(c := Color(1.0, 0.5, 0.15), size := 1.0) -> CPUParticles3D:
