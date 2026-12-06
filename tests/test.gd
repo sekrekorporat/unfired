@@ -561,6 +561,7 @@ func _run() -> void:
 
 	# ---- descend ----
 	main.hub.begin_descent()
+	var f_descent := Engine.get_process_frames()
 	await _wait(8)
 	var run = main.run
 	_ok(run != null, "run started")
@@ -690,6 +691,9 @@ func _run() -> void:
 	_ok(run.idx == run.stops.size() - 1, "reached the final room (idx %d)" % run.idx)
 	await _wait(6)
 	_note_stop(run)
+	var route_s := (Engine.get_process_frames() - f_descent) / 60.0
+	var per_stop := route_s / maxf(1.0, run.stops.size() - 1)
+	print("ROUTE_TIME %d stops before the boss in %.0f s of game time (%.1f s per stop, scripted test) -> full run: 12 stops about %.0f s + the boss" % [run.stops.size() - 1, route_s, per_stop, per_stop * 12.0])
 	# round 6 (M1.3): the Kiln Mouth card holds first, the Kilnwarden steps in when its hold ends
 	var boss = null
 	for f in 300:
