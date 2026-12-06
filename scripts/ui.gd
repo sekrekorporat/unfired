@@ -1155,6 +1155,19 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("pause"):
 		if _handle_pause_key(): get_viewport().set_input_as_handled()
 		return
+	# round 6 A1.4: in a menu the pad's A presses the focused button and B steps back (ui_accept / ui_cancel have no
+	# pad button by default); only while a modal is open, so A stays "interact" in the world
+	if e is InputEventJoypadButton and e.pressed and modal != null and is_instance_valid(modal):
+		if e.button_index == JOY_BUTTON_A:
+			var f := get_viewport().gui_get_focus_owner()
+			if f is BaseButton and f.is_visible_in_tree() and not (f as BaseButton).disabled:
+				(f as BaseButton).pressed.emit()
+				get_viewport().set_input_as_handled()
+				return
+		elif e.button_index == JOY_BUTTON_B and _modal_name in ["options", "controls", "status"]:
+			_close_modal_to_prev()
+			get_viewport().set_input_as_handled()
+			return
 	# round 5 (spec 5 M2.1): Space / E skips the boon-received moment (not while paused)
 	if receive_skip.is_valid() and _receive_box and is_instance_valid(_receive_box) and modal == null and not get_tree().paused:
 		if e.is_action_pressed("interact") or e.is_action_pressed("ui_accept") or e.is_action_pressed("dash"):
@@ -1957,7 +1970,7 @@ func show_title(main) -> void:
 ## Esc: closes Options/Controls back to where they were opened (title or pause), closes the pause
 ## menu, or opens it in the hub / a run. Does nothing on title, ending, run-over. Returns true if used.
 func _handle_pause_key() -> bool:
-	if _modal_name in ["options", "controls"]:
+	if _modal_name in ["options", "controls", "status"]:
 		_close_modal_to_prev()
 		return true
 	if paused:
@@ -1980,7 +1993,7 @@ func toggle_pause() -> void:
 
 func _pause_menu() -> void:
 	var v := _open_modal("Paused", "pause", 700.0)
-	for e in [["Resume", func(): resume()], ["Options", func(): show_options()], ["Controls", func(): show_controls()], ["Abandon run → Workshop", func(): resume(); _goto_hub()]]:
+	for e in [["Resume", func(): resume()], ["Options", func(): show_options()], ["Controls", func(): show_controls()], ["Status effects", func(): show_status_page()], ["Abandon run → Workshop", func(): resume(); _goto_hub()]]:
 		var b := _btn(v, e[0], e[1]); b.custom_minimum_size = Vector2(630, 60); b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_focus_first(v)
 
@@ -2050,6 +2063,63 @@ func show_controls() -> void:
 	_para(v, "Characters: Quaternius (CC0)     Fonts: Fira Sans, Alegreya SC (OFL)\nMusic: Stable Audio Open Small, powered by Stability AI", GOLD, 24)
 	var b := _btn(v, "Back", func(): _close_modal_to_prev()); b.custom_minimum_size = Vector2(930, 60)
 	_focus_first(v)
+
+# ---------------- Round 6 A1.4: pause -> Status effects ----------------
+const SP_NAME_PX := 30
+const SP_TEXT_PX := 26
+const SP_ICON := 40
+## every status (Blind once a blinding boon is owned): icon, name in its god colour, its full lines from status.gd
+func show_status_page() -> void:
+	var v := _open_modal("Status effects", "status", 1180.0)
+	var ids: Array = ["rime", "scorch", "bloom", "umbra"]
+	if Status.blind_owned(): ids.append("blind")
+	var plate := Color(0.07, 0.05, 0.07)
+	for id in ids:
+		var row := HBoxContainer.new()
+		row.name = "Status_" + id
+		row.add_theme_constant_override("separation", 16)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(row)
+		var ic := Control.new()
+		ic.custom_minimum_size = Vector2(SP_ICON, SP_ICON)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.draw.connect(func(): draw_status_icon(ic, id, ic.size * 0.5, SP_ICON))
+		row.add_child(ic)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(col)
+		var c := Status.color(id)
+		var k := 0.0
+		while contrast(c.lightened(k), plate) < KW_MIN_CONTRAST and k < 0.9: k += 0.05
+		var nm := _lbl(Status.status_name(id), FONT_BOLD, SP_NAME_PX, c.lightened(k), 4)
+		nm.name = "SpName"
+		col.add_child(nm)
+		var tx := _lbl("\n".join(Status.full_lines(id)), FONT_BODY, SP_TEXT_PX, BONE, 4)
+		tx.name = "SpText"
+		tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tx.custom_minimum_size = Vector2(_btn_w - SP_ICON - 16.0, 0)
+		col.add_child(tx)
+	var boss := _lbl(Status.BOSS_LINE, FONT_BOLD, SP_TEXT_PX, GOLD, 4)
+	boss.name = "SpBoss"
+	v.add_child(boss)
+	var b := _btn(v, "Back", func(): _close_modal_to_prev())
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if is_inside_tree(): b.call_deferred("grab_focus")
+
+## the status page's rows (tests): [{id, name, text, name_px, text_px, name_col}] + the boss line, canvas px
+func status_page_rows() -> Dictionary:
+	if _modal_name != "status" or modal == null or not is_instance_valid(modal): return {}
+	var rows := []
+	for n in modal.find_children("Status_*", "HBoxContainer", true, false):
+		var nm: Label = n.find_child("SpName", true, false)
+		var tx: Label = n.find_child("SpText", true, false)
+		rows.append({"id": String(n.name).trim_prefix("Status_"), "name": nm.text, "text": tx.text, "name_px": nm.get_theme_font_size("font_size"),
+			"text_px": tx.get_theme_font_size("font_size"), "name_col": nm.get_theme_color("font_color"), "rect": (n as Control).get_global_rect()})
+	var bl: Label = modal.find_child("SpBoss", true, false)
+	return {"rows": rows, "boss": bl.text if bl else "", "boss_px": bl.get_theme_font_size("font_size") if bl else 0,
+		"panel": (modal as Control).get_global_rect()}
 
 func _close_modal_to_prev() -> void:
 	# close the options/controls overlay; reopen whatever it was opened from

@@ -28,6 +28,7 @@ static func run(t) -> void:
 	await _numbers_check(t, run)
 	await _status_checks(t, run)
 	await _keyword_checks(t, run)
+	await _status_page_checks(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
 	await _tint_checks(t, run)
@@ -228,6 +229,82 @@ static func _keyword_checks(t, run) -> void:
 	var away := InputEventMouseMotion.new(); away.position = Vector2(4, 4); away.global_position = Vector2(4, 4)
 	Input.parse_input_event(away)
 	hud.hide_boons()
+	await t._wait(3)
+
+# ---------------- Round 6 A1.4: pause -> Status effects ----------------
+static func _pad(t, btn: int) -> void:
+	var e := InputEventJoypadButton.new(); e.button_index = btn; e.pressed = true; e.device = 0
+	Input.parse_input_event(e); await t._wait(3)
+	var e2 := InputEventJoypadButton.new(); e2.button_index = btn; e2.pressed = false; e2.device = 0
+	Input.parse_input_event(e2); await t._wait(3)
+
+static func _focus_to(t, sub: String, key: int) -> String:
+	for i in 6:
+		if sub in t._focus_text().to_lower(): break
+		if key >= 0: await t._tap(key)
+		else: await _pad(t, JOY_BUTTON_DPAD_DOWN)
+	return t._focus_text()
+
+static func _status_page_checks(t, run) -> void:
+	var ui = t.main.ui
+	if ui == null or not ui.has_method("show_status_page"):
+		t._ok(false, "A1.4: no status page"); return
+	ui.hide_dialogue(); await t._wait(2)
+	# (s1) keys: Esc -> pause, Down to "Status effects", Enter opens the page
+	await t._tap(KEY_ESCAPE); await t._wait(2)
+	var f1: String = await _focus_to(t, "status", KEY_DOWN)
+	await t._tap(KEY_ENTER); await t._wait(3)
+	var open1: bool = ui._modal_name == "status"
+	var pg: Dictionary = ui.status_page_rows()
+	var rows: Array = pg.get("rows", [])
+	var ids := rows.map(func(r): return String(r.id))
+	var want := ["rime", "scorch", "bloom", "umbra"]
+	if Status.blind_owned(): want.append("blind")
+	var txt_ok := true; var notes := []
+	for r in rows:
+		var lines: Array = Status.full_lines(String(r.id))
+		var col_ok: bool = String(r.name) == Status.status_name(String(r.id)) and Color(r.name_col).s > 0.1 or String(r.id) == "blind"
+		var ok: bool = col_ok and String(r.text) == "\n".join(lines) and lines.size() >= 1 and lines.size() <= 2 and int(r.text_px) >= 24 and int(r.name_px) >= 24
+		txt_ok = txt_ok and ok
+		notes.append("%s %d line(s) %d px" % [r.id, lines.size(), r.text_px])
+	var boss_ok: bool = String(pg.get("boss", "")) == "The Kilnwarden shrugs off all of these." and int(pg.get("boss_px", 0)) >= 24
+	var pr: Rect2 = pg.get("panel", Rect2())
+	var vr: Rect2 = t.get_viewport().get_visible_rect()
+	t._ok(open1 and ids == want and txt_ok and boss_ok and vr.encloses(pr),
+		"A1.4 (s1) Esc, Down to '%s', Enter opens Status effects (%s): %s; last line '%s'; panel %s on screen" % [f1, open1, ", ".join(notes), pg.get("boss", ""), pr])
+	await t._shot("06s_status_page")
+	# (s2) Esc returns to the pause panel (not to the game)
+	await t._tap(KEY_ESCAPE); await t._wait(3)
+	t._ok(ui._modal_name == "pause" and t.get_tree().paused, "A1.4 (s2) Esc on the status page returns to the pause panel (modal=%s paused=%s)" % [ui._modal_name, t.get_tree().paused])
+	# (s3) mouse: click "Status effects", then click Back
+	var sb: Button = t._find_button("Status effects")
+	var open3 := false; var back3 := false
+	if sb != null:
+		await t._click(sb); await t._wait(2)
+		open3 = ui._modal_name == "status"
+		var bb: Button = t._find_button("Back")
+		if bb != null:
+			await t._click(bb); await t._wait(3)
+			back3 = ui._modal_name == "pause"
+	t._ok(open3 and back3, "A1.4 (s3) mouse: click opens the status page (%s), click on Back returns to pause (%s)" % [open3, back3])
+	# (s4) pad: D-pad down to "Status effects", A opens, Start closes back to pause
+	await t._wait(2)
+	var f4: String = await _focus_to(t, "status", -1)
+	await _pad(t, JOY_BUTTON_A); await t._wait(2)
+	var open4: bool = ui._modal_name == "status"
+	await _pad(t, JOY_BUTTON_B); await t._wait(3)
+	var back4: bool = ui._modal_name == "pause" and t.get_tree().paused
+	await t._wait(2)
+	await _focus_to(t, "status", -1)
+	await _pad(t, JOY_BUTTON_A); await t._wait(2)
+	var open4b: bool = ui._modal_name == "status"
+	await _pad(t, JOY_BUTTON_START); await t._wait(3)
+	var back4b: bool = ui._modal_name == "pause" and t.get_tree().paused
+	t._ok(open4 and back4 and open4b and back4b, "A1.4 (s4) pad: D-pad to '%s', A opens the status page (%s), B returns to pause (%s); again A (%s), Start returns to pause (%s)" % [f4, open4, back4, open4b, back4b])
+	# leave the pause the way a player does
+	if ui._modal_name == "pause": await t._tap(KEY_ESCAPE)
+	await t._wait_unpaused(30)
+	if t.get_tree().paused: ui.resume()
 	await t._wait(3)
 
 # ---------------- Round 6 A3 part 1: reward voices ----------------

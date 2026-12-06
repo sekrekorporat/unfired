@@ -97,12 +97,10 @@ static func full_lines(id: String) -> Array:
 	match id:
 		"rime":
 			return [
-				"+%d stack per hit; each stack slows %s (never below %s speed); a hit halves speed %s s." % [
+				"+%d stack per hit, each slowing %s (never below %s speed); a hit also halves speed for %s s." % [
 					RIME_PER_HIT, _pct(RIME_SLOW_PER_STACK), _pct(RIME_SLOW_FLOOR), _num(RIME_HIT_SLOW_T)],
-				"Freezes at %d stacks (%d on brutes and elites, %d with %s)." % [
-					RIME_CAP, RIME_CAP_BIG, RIME_CAP_DEEP, _boon("B8")],
-				"A heavy hit or crit on a frozen foe shatters it: %s damage within %s m." % [
-					_num(SHATTER_DMG), _num(SHATTER_R)],
+				"Freezes at %d stacks (%d on brutes and elites, %d with %s); a heavy hit or crit on a frozen foe shatters it for %s damage within %s m." % [
+					RIME_CAP, RIME_CAP_BIG, RIME_CAP_DEEP, _boon("B8"), _num(SHATTER_DMG), _num(SHATTER_R)],
 			]
 		"scorch":
 			return [
@@ -159,6 +157,16 @@ static func active_on(e) -> Array:
 	if bt > 0.0:
 		out.append({"id": "blind", "stacks": 0, "frozen": false, "frac": clampf(bt / BLIND_T, 0.0, 1.0)})
 	return out
+
+## Blind is listed on the status page only once a boon that blinds is owned
+static func blind_owned() -> bool:
+	for b in Game.boons.values() + Game.passives:
+		var bd := Data.boon_by_id(String(b.get("id", "")))
+		if bd.is_empty():
+			for d in Data.DUOS:
+				if String(d.id) == String(b.get("id", "")): bd = d
+		if not bd.is_empty() and ids_in_text(String(bd.get("desc", ""))).has("blind"): return true
+	return false
 
 ## the status ids a boon's text names (for the keyword boxes, max 2)
 static func ids_in_text(txt: String) -> Array:
