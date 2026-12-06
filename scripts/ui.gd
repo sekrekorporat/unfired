@@ -1490,12 +1490,13 @@ func show_title(main) -> void:
 		if img and img.is_compressed(): img.decompress()
 		var u: Rect2i = img.get_used_rect() if img else Rect2i(0, 0, art.get_width(), art.get_height())
 		var sc := minf(960.0 / float(maxi(1, u.size.y)), 700.0 / float(maxi(1, u.size.x)))
-		if whole: sc = minf(950.0 / float(maxi(1, u.size.y)), 740.0 / float(maxi(1, u.size.x)))
+		if whole: sc = minf(950.0 / float(maxi(1, u.size.y)), 860.0 / float(maxi(1, u.size.x)))   # r5: the low sword makes the figure 0.92x as wide as tall; 860 keeps it >= 900 px tall (blade tip may reach x ~990, body inside 1100-1850)
 		var ka := TextureRect.new(); ka.name = "KeyArt"; ka.texture = art
 		ka.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; ka.stretch_mode = TextureRect.STRETCH_SCALE
 		ka.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ka.size = Vector2(art.get_width(), art.get_height()) * sc
 		var left := 1150.0 + (700.0 - u.size.x * sc) * 0.5
+		if whole: left = 1850.0 - u.size.x * sc   # r5: right edge of the opaque figure at x 1850
 		var top := (1050.0 if whole else 1100.0) - u.size.y * sc   # whole figure: feet inside; receive render: feet just leave the frame
 		ka.position = Vector2(left - u.position.x * sc, top - u.position.y * sc)
 		root.add_child(ka)
