@@ -1155,6 +1155,19 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("pause"):
 		if _handle_pause_key(): get_viewport().set_input_as_handled()
 		return
+	# round 6 A1.4: in a menu the pad's A presses the focused button and B steps back (ui_accept / ui_cancel have no
+	# pad button by default); only while a modal is open, so A stays "interact" in the world
+	if e is InputEventJoypadButton and e.pressed and modal != null and is_instance_valid(modal):
+		if e.button_index == JOY_BUTTON_A:
+			var f := get_viewport().gui_get_focus_owner()
+			if f is BaseButton and f.is_visible_in_tree() and not (f as BaseButton).disabled:
+				(f as BaseButton).pressed.emit()
+				get_viewport().set_input_as_handled()
+				return
+		elif e.button_index == JOY_BUTTON_B and _modal_name in ["options", "controls", "status"]:
+			_close_modal_to_prev()
+			get_viewport().set_input_as_handled()
+			return
 	# round 5 (spec 5 M2.1): Space / E skips the boon-received moment (not while paused)
 	if receive_skip.is_valid() and _receive_box and is_instance_valid(_receive_box) and modal == null and not get_tree().paused:
 		if e.is_action_pressed("interact") or e.is_action_pressed("ui_accept") or e.is_action_pressed("dash"):
@@ -1369,6 +1382,8 @@ func show_boons(choices: Array, god: String) -> void:
 	var ch := _lbl("Choose one:", FONT_SC, 34, GOLD, 5)
 	col.add_child(ch)
 	var first: Button = null
+	_kw_cards = []
+	_kw_card = -1
 	for i in choices.size():
 		var idx := i
 		var c = choices[i]
@@ -1376,14 +1391,30 @@ func show_boons(choices: Array, god: String) -> void:
 		card.pressed.connect(func():
 			var r = get_tree().get_first_node_in_group("run")
 			if r: r.choose_boon(idx))
+		card.focus_entered.connect(func(): _kw_follow(idx))
+		card.mouse_entered.connect(func(): _kw_follow(idx))
 		col.add_child(card)
+		_kw_cards.append(card)
 		if first == null: first = card
+	for i in _kw_cards.size():   # round 6 A1.3: Right / Left also step through the cards (as Down / Up)
+		var cd: Button = _kw_cards[i]
+		cd.focus_neighbor_right = cd.get_path_to(_kw_cards[(i + 1) % _kw_cards.size()])
+		cd.focus_neighbor_left = cd.get_path_to(_kw_cards[(i - 1 + _kw_cards.size()) % _kw_cards.size()])
 	# round 4: key hint row under the cards (round-3 eval: "no key hint row")
 	var hint := _lbl("Up / Down  choose     ·     Enter  take     ·     or click a card", FONT_BOLD, 27, Color(BONE, 0.9), 6)
 	hint.name = "KeyHint"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hint.custom_minimum_size = Vector2(1180, 0)
 	col.add_child(hint)
+	_kw_col = col
+	_kw_hint = hint
+	_kw_strip = HBoxContainer.new()
+	_kw_strip.name = "KeywordStrip"
+	_kw_strip.add_theme_constant_override("separation", int(KW_GAP))
+	_kw_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_kw_strip.position = Vector2(KW_LEFT, KW_TOP)
+	_kw_strip.visible = false
+	root.add_child(_kw_strip)
 	if first and is_inside_tree(): first.call_deferred("grab_focus")
 
 func _boon_card(c, gcol: Color) -> Button:
@@ -1421,10 +1452,15 @@ func _boon_card(c, gcol: Color) -> Button:
 	top.add_child(gap)
 	var tag := _lbl(rar.to_upper(), FONT_SC, 34, rcol, 5)
 	top.add_child(tag)
-	var ds := _lbl(_boon_desc(c.boon, rar), FONT_BODY, 28, BONE, 5)
-	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# round 6 A1.3: status keywords in bold god colour (RichTextLabel bbcode, same font / size as the old Label)
+	var desc_txt := _boon_desc(c.boon, rar)
+	var ds := _rich_desc(Status.bbcode(desc_txt), 28, BONE)
+	ds.name = "Desc"
 	ds.custom_minimum_size = Vector2(980, 0)
 	v.add_child(ds)
+	b.set_meta("kw", Status.ids_in_text(desc_txt))
+	b.set_meta("desc", desc_txt)
+	ds.resized.connect(func(): b.custom_minimum_size.y = maxf(146.0, v.get_combined_minimum_size().y + 20.0 + 16.0))
 	var st := _boon_stat(c.boon, rar)
 	if st.size() == 2:
 		var rule := ColorRect.new(); rule.color = Color(GOLD, 0.35); rule.custom_minimum_size = Vector2(0, 2)
@@ -1440,6 +1476,141 @@ func _boon_card(c, gcol: Color) -> Button:
 		va.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(va)
 	return b
+
+# ---------------- Round 6 A1.3: status keywords on the boon cards ----------------
+const KW_TOP := 930.0          # the strip sits under the key hint row, never over a card
+const KW_LEFT := 640.0
+const KW_W := 584.0            # two boxes side by side across the card column (>= 380 each)
+const KW_GAP := 12.0
+const KW_TITLE_PX := 30
+const KW_TEXT_PX := 26
+const KW_ICON := 30
+const KW_PLATE := Color(0.035, 0.025, 0.04, 0.9)
+const KW_MIN_CONTRAST := 7.0
+var _kw_strip: HBoxContainer
+var _kw_cards: Array = []
+var _kw_card := -1
+var _kw_col: VBoxContainer
+var _kw_hint: Control
+var kw_log := []               # [process frame, card index] each time the strip follows the focus (side checks)
+
+func _rich_desc(txt: String, px: int, col: Color) -> RichTextLabel:
+	var r := RichTextLabel.new()
+	r.bbcode_enabled = true
+	r.fit_content = true
+	r.scroll_active = false
+	r.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.add_theme_font_override("normal_font", FONT_BODY)
+	r.add_theme_font_override("bold_font", FONT_BOLD)
+	r.add_theme_font_size_override("normal_font_size", px)
+	r.add_theme_font_size_override("bold_font_size", px)
+	r.add_theme_color_override("default_color", col)
+	r.add_theme_constant_override("outline_size", 5)
+	r.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	r.ready.connect(func(): r.add_theme_constant_override("line_separation", r.get_theme_constant("line_spacing", "Label")))   # same height as a Label
+	r.text = txt
+	return r
+
+static func _lum(c: Color) -> float:
+	var f := func(x: float) -> float: return x / 12.92 if x <= 0.03928 else pow((x + 0.055) / 1.055, 2.4)
+	return 0.2126 * f.call(c.r) + 0.7152 * f.call(c.g) + 0.0722 * f.call(c.b)
+
+static func contrast(a: Color, b: Color) -> float:
+	var la := _lum(a); var lb := _lum(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+## the plate as seen over the boon screen's dim (what the eye compares the text with)
+func kw_plate_seen() -> Color:
+	return Color(0.02, 0.012, 0.02).lerp(Color(KW_PLATE.r, KW_PLATE.g, KW_PLATE.b), KW_PLATE.a)
+
+## the status colour, lightened just enough to reach contrast 7 on the plate (Nyx's violet needs a little)
+func kw_title_col(id: String) -> Color:
+	var c := Status.color(id)
+	var k := 0.0
+	while contrast(c.lightened(k), kw_plate_seen()) < KW_MIN_CONTRAST and k < 0.9: k += 0.05
+	return c.lightened(k)
+
+func _kw_follow(i: int) -> void:
+	if _kw_strip == null or not is_instance_valid(_kw_strip) or i == _kw_card: return
+	_kw_card = i
+	kw_log.append([Engine.get_process_frames(), i])
+	for c in _kw_strip.get_children():
+		_kw_strip.remove_child(c); c.queue_free()
+	var ids: Array = []
+	if i >= 0 and i < _kw_cards.size() and is_instance_valid(_kw_cards[i]): ids = Array(_kw_cards[i].get_meta("kw", [])).slice(0, 2)
+	for id in ids: _kw_strip.add_child(_kw_box(String(id)))
+	_kw_strip.visible = not ids.is_empty()
+	_kw_place()
+	call_deferred("_kw_place")   # again once the containers have sorted
+
+## y: under the key hint row (>= 930); when the list runs too low, its row gap shrinks first (never the text)
+func _kw_place() -> void:
+	if _kw_strip == null or not is_instance_valid(_kw_strip): return
+	_kw_strip.reset_size()
+	var h := _kw_strip.get_combined_minimum_size().y
+	var vh := get_viewport().get_visible_rect().size.y if is_inside_tree() else 1080.0
+	var bottom_room := maxf(1080.0, vh) - 8.0
+	var hint_b := 0.0
+	if _kw_hint and is_instance_valid(_kw_hint): hint_b = _kw_hint.get_global_rect().end.y
+	if _kw_col and is_instance_valid(_kw_col):
+		var gap := _kw_col.get_theme_constant("separation")
+		while hint_b + 10.0 + h > bottom_room and gap > 2:
+			gap -= 2
+			hint_b -= 2.0 * maxf(0.0, float(_kw_col.get_child_count() - 1))
+			_kw_col.add_theme_constant_override("separation", gap)
+	_kw_strip.position = Vector2(KW_LEFT, maxf(KW_TOP, hint_b + 10.0))
+
+func _kw_box(id: String) -> PanelContainer:
+	var pc := PanelContainer.new()
+	pc.name = "KwBox_" + id
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = KW_PLATE
+	sb.border_color = Color(Status.color(id), 0.85); sb.set_border_width_all(2); sb.set_corner_radius_all(6)
+	sb.content_margin_left = 14; sb.content_margin_right = 14; sb.content_margin_top = 6; sb.content_margin_bottom = 10
+	pc.add_theme_stylebox_override("panel", sb)
+	pc.custom_minimum_size = Vector2(KW_W, 0)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(top)
+	var ic := Control.new()
+	ic.custom_minimum_size = Vector2(KW_ICON, KW_ICON)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ic.draw.connect(func(): draw_status_icon(ic, id, ic.size * 0.5, KW_ICON))
+	top.add_child(ic)
+	var nm := _lbl(Status.status_name(id), FONT_BOLD, KW_TITLE_PX, kw_title_col(id), 4)
+	nm.name = "KwTitle"
+	top.add_child(nm)
+	var tx := _lbl(Status.short_line(id), FONT_BODY, KW_TEXT_PX, BONE, 4)
+	tx.name = "KwText"
+	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tx.custom_minimum_size = Vector2(KW_W - 28.0, 0)
+	v.add_child(tx)
+	return pc
+
+## the keyword boxes now up: [{id, box, title, text, title_px, text_px, title_col, text_col}] in canvas px (tests)
+func keyword_boxes() -> Array:
+	var out := []
+	if _kw_strip == null or not is_instance_valid(_kw_strip) or not _kw_strip.is_visible_in_tree(): return out
+	for pc in _kw_strip.get_children():
+		if pc.is_queued_for_deletion(): continue
+		var nm: Label = pc.find_child("KwTitle", true, false)
+		var tx: Label = pc.find_child("KwText", true, false)
+		out.append({"id": String(pc.name).trim_prefix("KwBox_"), "box": (pc as Control).get_global_rect(),
+			"title": nm.get_global_rect(), "text": tx.get_global_rect(),
+			"title_px": nm.get_theme_font_size("font_size"), "text_px": tx.get_theme_font_size("font_size"),
+			"title_col": nm.get_theme_color("font_color"), "text_col": tx.get_theme_color("font_color")})
+	return out
+
+func keyword_card() -> int:
+	return _kw_card
 
 ## [label, value] for a card's value row (BOON_STAT; a duo shows its two gods).
 func _boon_stat(b: Dictionary, rarity: String) -> Array:
@@ -1799,7 +1970,7 @@ func show_title(main) -> void:
 ## Esc: closes Options/Controls back to where they were opened (title or pause), closes the pause
 ## menu, or opens it in the hub / a run. Does nothing on title, ending, run-over. Returns true if used.
 func _handle_pause_key() -> bool:
-	if _modal_name in ["options", "controls"]:
+	if _modal_name in ["options", "controls", "status"]:
 		_close_modal_to_prev()
 		return true
 	if paused:
@@ -1822,7 +1993,7 @@ func toggle_pause() -> void:
 
 func _pause_menu() -> void:
 	var v := _open_modal("Paused", "pause", 700.0)
-	for e in [["Resume", func(): resume()], ["Options", func(): show_options()], ["Controls", func(): show_controls()], ["Abandon run → Workshop", func(): resume(); _goto_hub()]]:
+	for e in [["Resume", func(): resume()], ["Options", func(): show_options()], ["Controls", func(): show_controls()], ["Status effects", func(): show_status_page()], ["Abandon run → Workshop", func(): resume(); _goto_hub()]]:
 		var b := _btn(v, e[0], e[1]); b.custom_minimum_size = Vector2(630, 60); b.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_focus_first(v)
 
@@ -1892,6 +2063,63 @@ func show_controls() -> void:
 	_para(v, "Characters: Quaternius (CC0)     Fonts: Fira Sans, Alegreya SC (OFL)\nMusic: Stable Audio Open Small, powered by Stability AI", GOLD, 24)
 	var b := _btn(v, "Back", func(): _close_modal_to_prev()); b.custom_minimum_size = Vector2(930, 60)
 	_focus_first(v)
+
+# ---------------- Round 6 A1.4: pause -> Status effects ----------------
+const SP_NAME_PX := 30
+const SP_TEXT_PX := 26
+const SP_ICON := 40
+## every status (Blind once a blinding boon is owned): icon, name in its god colour, its full lines from status.gd
+func show_status_page() -> void:
+	var v := _open_modal("Status effects", "status", 1180.0)
+	var ids: Array = ["rime", "scorch", "bloom", "umbra"]
+	if Status.blind_owned(): ids.append("blind")
+	var plate := Color(0.07, 0.05, 0.07)
+	for id in ids:
+		var row := HBoxContainer.new()
+		row.name = "Status_" + id
+		row.add_theme_constant_override("separation", 16)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(row)
+		var ic := Control.new()
+		ic.custom_minimum_size = Vector2(SP_ICON, SP_ICON)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ic.draw.connect(func(): draw_status_icon(ic, id, ic.size * 0.5, SP_ICON))
+		row.add_child(ic)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(col)
+		var c := Status.color(id)
+		var k := 0.0
+		while contrast(c.lightened(k), plate) < KW_MIN_CONTRAST and k < 0.9: k += 0.05
+		var nm := _lbl(Status.status_name(id), FONT_BOLD, SP_NAME_PX, c.lightened(k), 4)
+		nm.name = "SpName"
+		col.add_child(nm)
+		var tx := _lbl("\n".join(Status.full_lines(id)), FONT_BODY, SP_TEXT_PX, BONE, 4)
+		tx.name = "SpText"
+		tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		tx.custom_minimum_size = Vector2(_btn_w - SP_ICON - 16.0, 0)
+		col.add_child(tx)
+	var boss := _lbl(Status.BOSS_LINE, FONT_BOLD, SP_TEXT_PX, GOLD, 4)
+	boss.name = "SpBoss"
+	v.add_child(boss)
+	var b := _btn(v, "Back", func(): _close_modal_to_prev())
+	b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if is_inside_tree(): b.call_deferred("grab_focus")
+
+## the status page's rows (tests): [{id, name, text, name_px, text_px, name_col}] + the boss line, canvas px
+func status_page_rows() -> Dictionary:
+	if _modal_name != "status" or modal == null or not is_instance_valid(modal): return {}
+	var rows := []
+	for n in modal.find_children("Status_*", "HBoxContainer", true, false):
+		var nm: Label = n.find_child("SpName", true, false)
+		var tx: Label = n.find_child("SpText", true, false)
+		rows.append({"id": String(n.name).trim_prefix("Status_"), "name": nm.text, "text": tx.text, "name_px": nm.get_theme_font_size("font_size"),
+			"text_px": tx.get_theme_font_size("font_size"), "name_col": nm.get_theme_color("font_color"), "rect": (n as Control).get_global_rect()})
+	var bl: Label = modal.find_child("SpBoss", true, false)
+	return {"rows": rows, "boss": bl.text if bl else "", "boss_px": bl.get_theme_font_size("font_size") if bl else 0,
+		"panel": (modal as Control).get_global_rect()}
 
 func _close_modal_to_prev() -> void:
 	# close the options/controls overlay; reopen whatever it was opened from

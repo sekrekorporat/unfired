@@ -224,6 +224,64 @@ def _step(seed_shift):
 def step1(): return _step(0)
 def step2(): return _step(1)
 
+# ---- Round 6 (SOUND 5 part 1, spec A3): reward-moment voices. Own RNG (_r6) so every older file stays byte-identical.
+# Each lands >= 40 % of its energy at 1-4 kHz and <= 20 % under 250 Hz (small speakers, over the run music).
+_r6 = np.random.default_rng(20261209)
+def _n6(n): return _r6.uniform(-1,1,n)
+def _bell(f, n, t, tau, partials=((1.0,1.0),(2.76,1.0),(5.40,0.35)), a=0.005):
+    x=np.zeros(n)
+    for k,(r,g) in enumerate(partials):
+        x+=g*np.sin(2*np.pi*f*r*t)*np.exp(-t/(tau/(1+0.6*k)))
+    return x*np.minimum(1.0,t/a)
+
+def door():
+    # 0.35 s clay-bell chime: 660 Hz + 2.76x partial (1.82 kHz) + a faint 5.4x, 5 ms attack, exponential decay
+    d=0.35; n=int(d*SR); t=np.arange(n)/SR
+    x=_bell(660,n,t,0.11,((1.0,0.45),(2.76,1.0),(5.40,0.30),(8.93,0.12),(13.3,0.06)))
+    tick=_bp(_n6(n),1500,4000); tick/=np.max(np.abs(tick))+1e-9
+    air=_bp(_n6(n),4000,12000); air/=np.max(np.abs(air))+1e-9
+    x+=0.25*tick*np.exp(-t/0.006)+0.06*air*np.exp(-t/0.05)
+    return x*env(n,0.0,0.05)
+
+def choose():
+    # 0.15 s low knock + rising tick (180 -> 900 Hz sweep with bright 2nd/3rd harmonics and a clay click on top)
+    d=0.15; n=int(d*SR); t=np.arange(n)/SR
+    knock=0.30*np.sin(2*np.pi*150*t)*np.exp(-t/0.018)
+    kc=_bp(_n6(n),1000,3000); kc/=np.max(np.abs(kc))+1e-9
+    knock+=0.75*kc*np.exp(-t/0.012)
+    s0=int(0.035*SR); m=n-s0; tt=np.arange(m)/SR
+    ph=2*np.pi*np.cumsum(np.geomspace(180,900,m))/SR
+    sweep=(0.12*np.sin(ph)+0.25*np.sin(2*ph)+0.55*np.sin(3*ph)+0.75*np.sin(4*ph)+0.6*np.sin(5*ph)+0.3*np.sin(7*ph))
+    sweep*=np.minimum(1.0,tt/0.006)*np.exp(-tt/0.07)
+    tk=_bp(_n6(m),2000,4000); tk/=np.max(np.abs(tk))+1e-9
+    sweep+=0.25*tk*np.exp(-np.maximum(0.0,tt-0.09)/0.01)*(tt>=0.09)
+    x=knock.copy(); x[s0:]+=0.8*sweep
+    return x*env(n,0.0005,0.02)
+
+def boon():
+    # 0.9 s sting: rising 3-note arpeggio (523 Hz, +4, +7 semitones, 120 ms apart) of bright bell notes, then a bell tail
+    d=0.9; n=int(d*SR); t=np.arange(n)/SR; x=np.zeros(n)
+    for k,semi in enumerate((0,4,7)):
+        f=523.25*2**(semi/12); s0=int(k*0.12*SR); m=n-s0; tt=np.arange(m)/SR
+        note=_bell(f,m,tt,0.30,((1.0,0.35),(2.0,0.80),(3.0,0.55),(4.0,0.35),(6.0,0.22),(9.0,0.15),(12.0,0.06)),0.004)
+        x[s0:]+=(0.85+0.1*k)*note
+    s0=int(0.36*SR); m=n-s0; tt=np.arange(m)/SR   # the tail: one soft bell on the root's 2.76x / 5.4x partials
+    x[s0:]+=0.6*_bell(523.25,m,tt,0.40,((2.0,0.6),(2.76,1.0),(5.40,0.45),(8.93,0.15)),0.01)
+    sh=_bp(_n6(n),5000,12000); sh/=np.max(np.abs(sh))+1e-9
+    x+=0.22*sh*np.exp(-t/0.30)
+    return x*env(n,0.0,0.25)
+
+def buy():
+    # 0.25 s: two coin clinks (2.2 kHz then 3.1 kHz, 60 ms apart), inharmonic metal partials, fast decay
+    d=0.25; n=int(d*SR); t=np.arange(n)/SR; x=np.zeros(n)
+    for k,(f,g) in enumerate(((2200,1.0),(3100,0.85))):
+        s0=int(k*0.06*SR); m=n-s0; tt=np.arange(m)/SR
+        c=g*(np.sin(2*np.pi*f*tt)+0.5*np.sin(2*np.pi*f*1.47*tt+1.0)+0.25*np.sin(2*np.pi*f*0.53*tt)
+             +0.30*np.sin(2*np.pi*f*2.41*tt+0.5)*np.exp(-tt/0.02)+0.15*np.sin(2*np.pi*f*3.62*tt))*np.exp(-tt/0.045)
+        z=_bp(_n6(m),1500,12000); z/=np.max(np.abs(z))+1e-9
+        x[s0:]+=(c+0.3*z*np.exp(-tt/0.004))*np.minimum(1.0,tt/0.0008)
+    return x*env(n,0.0,0.04)
+
 def norm(x, peak_db=PEAK_DB):
     return x/(np.max(np.abs(x))+1e-9)*(10**(peak_db/20))
 
@@ -261,7 +319,8 @@ for name, fn in [("hit",hit),("heavy",heavy),("dash",dash),("hurt",hurt),
                  ("death",death),("cast",cast),("clear",clear),("plea",plea),
                  ("special",special),("pickup",pickup),("explode",explode),("shatter",shatter),
                  ("tell",tell),("ehurt",ehurt),("whiff",whiff),("bossphase",bossphase),("ui",ui),
-                 ("step1",step1),("step2",step2)]:
+                 ("step1",step1),("step2",step2),
+                 ("door",door),("choose",choose),("boon",boon),("buy",buy)]:
     x = fn()
     if ONLY and name not in ONLY: continue
     pk, rms = to_ogg(f"{OUT}/sfx/{name}.ogg", x)

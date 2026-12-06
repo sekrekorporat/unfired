@@ -23,9 +23,12 @@ static func run(t) -> void:
 			saved[e.get_instance_id()] = [float(e.hp), float(e.maxhp)]
 			e.maxhp = 99999.0; e.hp = 99000.0
 	await _audio_checks(t, run)
+	await _reward_checks(t, run)
 	await _swing_check(t, run)
 	await _numbers_check(t, run)
 	await _status_checks(t, run)
+	await _keyword_checks(t, run)
+	await _status_page_checks(t, run)
 	await _steps_check(t, run)
 	await _run_end_checks(t, run)
 	await _tint_checks(t, run)
@@ -126,6 +129,257 @@ static func _audio_checks(t, run) -> void:
 	e.state = "idle" if st0 != "wind" else st0
 	e._tele.visible = false
 	await t._wait(2)
+
+# ---------------- Round 6 A1.3: status keywords on the boon cards ----------------
+static func _kw_ids(hud) -> Array:
+	return hud.keyword_boxes().map(func(k): return String(k.id))
+
+static func _keyword_checks(t, run) -> void:
+	var hud = t.main.ui
+	if hud == null or not hud.has_method("keyword_boxes"):
+		t._ok(false, "A1.3: no HUD / keyword_boxes"); return
+	# (1) every boon text: each status word is coloured
+	var rx := RegEx.new(); rx.compile("(?i)\\b(rim|scorch|bloom|umbra|froz|freez|root|blind)[a-z']*")
+	var n_kw := 0; var n_col := 0; var left := []
+	for b in Data.BOONS + Data.DUOS:
+		var txt: String = hud._boon_desc(b, "common")
+		for m in rx.search_all(txt):
+			n_kw += 1
+			if Status.keyword_id(m.get_string()) == "": left.append(m.get_string())
+		n_col += Status.bbcode(txt).count("[color=")
+	t._ok(n_kw > 0 and left.is_empty() and n_col == n_kw,
+		"A1.3: %d boon + %d duo descriptions: %d status keywords, %d coloured, %d left uncoloured %s" % [Data.BOONS.size(), Data.DUOS.size(), n_kw, n_col, left.size(), left])
+	# (2) the boon screen: Northgale Strike (Rime), Glassfrost (Rime + Scorch), Thornstrike (Bloom)
+	var duo := {}
+	for d in Data.DUOS:
+		if String(d.id) == "glassfrost": duo = d
+	var offers := [{"boon": Data.boon_by_id("B1"), "rarity": "common"}, {"boon": duo, "rarity": "rare"},
+		{"boon": Data.boon_by_id("D1"), "rarity": "common"}]
+	hud.show_boons(offers, "Boreas")
+	await t._wait(4)
+	var cards: Array = hud._kw_cards
+	var bold_ok := true; var h_ok := true; var hs := []
+	for c in cards:
+		var ds = c.find_child("Desc", true, false)
+		if not (ds is RichTextLabel) or (Array(c.get_meta("kw", [])).size() > 0 and String(ds.text).find("[b][color=") < 0): bold_ok = false
+		# the card keeps its size: the rich text is as tall as a Label of the same text (+-3 px)
+		if ds is RichTextLabel:
+			var box := VBoxContainer.new(); box.size = Vector2(980, 10); box.position = Vector2(-3000, 0)
+			var lb: Label = hud._lbl(String(c.get_meta("desc", "")), hud.FONT_BODY, 28, Color.WHITE, 5)
+			lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; lb.custom_minimum_size = Vector2(980, 0)
+			box.add_child(lb); hud.add_child(box)
+			await t._wait(2)
+			hs.append("%d/%d" % [int(ds.size.y), int(lb.size.y)])
+			if absf(ds.size.y - lb.size.y) > 3.0: h_ok = false
+			box.queue_free()
+	t._ok(cards.size() == 3 and bold_ok and h_ok,
+		"A1.3: boon cards show status words in bold god colour (bbcode) and keep their size: desc height rich/label %s px" % [hs])
+	var c0: int = hud.keyword_card(); var ids0 := _kw_ids(hud)
+	# Right key -> card 1, Right -> card 2 (real key events); the strip follows within 2 frames
+	var follow := []
+	var lay1 := []
+	for step in [1, 2]:
+		var f0 := Engine.get_process_frames()
+		t._key(KEY_RIGHT, true)
+		var fr := -1
+		for f in 4:
+			await t._wait(1)
+			if fr < 0 and hud.keyword_card() == step: fr = Engine.get_process_frames() - f0
+		t._key(KEY_RIGHT, false)
+		await t._wait(2)
+		follow.append([step, fr, _kw_ids(hud)])
+		if step == 1:
+			lay1 = hud.keyword_boxes()
+			await t._shot("03k_keywords")
+	# one real mouse motion onto card 0
+	var mp: Vector2 = t.get_viewport().get_final_transform() * (cards[0] as Control).get_global_rect().get_center()
+	var mm := InputEventMouseMotion.new(); mm.position = mp; mm.global_position = mp
+	var fm := Engine.get_process_frames()
+	Input.parse_input_event(mm)
+	var frm := -1
+	for f in 4:
+		await t._wait(1)
+		if frm < 0 and hud.keyword_card() == 0: frm = Engine.get_process_frames() - fm
+	var ids_m := _kw_ids(hud)
+	var seq_ok: bool = c0 == 0 and ids0 == ["rime"] and follow.size() == 2 \
+		and follow[0][1] >= 0 and follow[0][1] <= 2 and follow[0][2] == ["rime", "scorch"] \
+		and follow[1][1] >= 0 and follow[1][1] <= 2 and follow[1][2] == ["bloom"] and frm >= 0 and frm <= 2 and ids_m == ["rime"]
+	t._ok(seq_ok, "A1.3: keyword boxes follow the focus 0 -> 1 -> 2 (Right keys) -> 0 (mouse): card 0 %s; %s; mouse in %d frames %s" % [ids0, follow, frm, ids_m])
+	# layout of card 1's two boxes (in the shot): under the hint row, x >= 640, >= 380 wide, sizes, contrast, covers nothing
+	var plate: Color = hud.kw_plate_seen()
+	var geo_ok := lay1.size() == 2
+	var notes := []
+	var hint_r: Rect2 = hud._kw_hint.get_global_rect()
+	var vh: float = t.get_viewport().get_visible_rect().size.y
+	for k in lay1:
+		var r: Rect2 = k.box
+		var ct: float = hud.contrast(k.text_col, plate); var cn: float = hud.contrast(k.title_col, plate)
+		var hits := 0
+		for c in cards:
+			if r.intersects((c as Control).get_global_rect()): hits += 1
+		if r.intersects(hint_r): hits += 1
+		var ok: bool = r.position.y >= 930.0 and r.position.x >= 640.0 and r.size.x >= 380.0 and r.end.y <= vh \
+			and int(k.title_px) >= 26 and int(k.text_px) >= 22 and ct >= 7.0 and cn >= 7.0 and hits == 0
+		geo_ok = geo_ok and ok
+		notes.append("%s box (%d,%d %dx%d) title %d px text %d px contrast %.1f/%.1f overlaps %d" % [k.id, r.position.x, r.position.y, r.size.x, r.size.y, k.title_px, k.text_px, cn, ct, hits])
+	var port_ok := true
+	if hud.boon_portrait and is_instance_valid(hud.boon_portrait) and lay1.size() > 0:
+		port_ok = (lay1[0].box as Rect2).position.x >= 640.0   # the god's opaque right edge is kept <= 616 (round 5)
+	t._ok(geo_ok and port_ok, "A1.3: keyword boxes under the hint row (y >= 930, hint ends %d): %s" % [int(hint_r.end.y), "; ".join(notes)])
+	var away := InputEventMouseMotion.new(); away.position = Vector2(4, 4); away.global_position = Vector2(4, 4)
+	Input.parse_input_event(away)
+	hud.hide_boons()
+	await t._wait(3)
+
+# ---------------- Round 6 A1.4: pause -> Status effects ----------------
+static func _pad(t, btn: int) -> void:
+	var e := InputEventJoypadButton.new(); e.button_index = btn; e.pressed = true; e.device = 0
+	Input.parse_input_event(e); await t._wait(3)
+	var e2 := InputEventJoypadButton.new(); e2.button_index = btn; e2.pressed = false; e2.device = 0
+	Input.parse_input_event(e2); await t._wait(3)
+
+static func _focus_to(t, sub: String, key: int) -> String:
+	for i in 6:
+		if sub in t._focus_text().to_lower(): break
+		if key >= 0: await t._tap(key)
+		else: await _pad(t, JOY_BUTTON_DPAD_DOWN)
+	return t._focus_text()
+
+static func _status_page_checks(t, run) -> void:
+	var ui = t.main.ui
+	if ui == null or not ui.has_method("show_status_page"):
+		t._ok(false, "A1.4: no status page"); return
+	ui.hide_dialogue(); await t._wait(2)
+	# (s1) keys: Esc -> pause, Down to "Status effects", Enter opens the page
+	await t._tap(KEY_ESCAPE); await t._wait(2)
+	var f1: String = await _focus_to(t, "status", KEY_DOWN)
+	await t._tap(KEY_ENTER); await t._wait(3)
+	var open1: bool = ui._modal_name == "status"
+	var pg: Dictionary = ui.status_page_rows()
+	var rows: Array = pg.get("rows", [])
+	var ids := rows.map(func(r): return String(r.id))
+	var want := ["rime", "scorch", "bloom", "umbra"]
+	if Status.blind_owned(): want.append("blind")
+	var txt_ok := true; var notes := []
+	for r in rows:
+		var lines: Array = Status.full_lines(String(r.id))
+		var col_ok: bool = String(r.name) == Status.status_name(String(r.id)) and Color(r.name_col).s > 0.1 or String(r.id) == "blind"
+		var ok: bool = col_ok and String(r.text) == "\n".join(lines) and lines.size() >= 1 and lines.size() <= 2 and int(r.text_px) >= 24 and int(r.name_px) >= 24
+		txt_ok = txt_ok and ok
+		notes.append("%s %d line(s) %d px" % [r.id, lines.size(), r.text_px])
+	var boss_ok: bool = String(pg.get("boss", "")) == "The Kilnwarden shrugs off all of these." and int(pg.get("boss_px", 0)) >= 24
+	var pr: Rect2 = pg.get("panel", Rect2())
+	var vr: Rect2 = t.get_viewport().get_visible_rect()
+	t._ok(open1 and ids == want and txt_ok and boss_ok and vr.encloses(pr),
+		"A1.4 (s1) Esc, Down to '%s', Enter opens Status effects (%s): %s; last line '%s'; panel %s on screen" % [f1, open1, ", ".join(notes), pg.get("boss", ""), pr])
+	await t._shot("06s_status_page")
+	# (s2) Esc returns to the pause panel (not to the game)
+	await t._tap(KEY_ESCAPE); await t._wait(3)
+	t._ok(ui._modal_name == "pause" and t.get_tree().paused, "A1.4 (s2) Esc on the status page returns to the pause panel (modal=%s paused=%s)" % [ui._modal_name, t.get_tree().paused])
+	# (s3) mouse: click "Status effects", then click Back
+	var sb: Button = t._find_button("Status effects")
+	var open3 := false; var back3 := false
+	if sb != null:
+		await t._click(sb); await t._wait(2)
+		open3 = ui._modal_name == "status"
+		var bb: Button = t._find_button("Back")
+		if bb != null:
+			await t._click(bb); await t._wait(3)
+			back3 = ui._modal_name == "pause"
+	t._ok(open3 and back3, "A1.4 (s3) mouse: click opens the status page (%s), click on Back returns to pause (%s)" % [open3, back3])
+	# (s4) pad: D-pad down to "Status effects", A opens, Start closes back to pause
+	await t._wait(2)
+	var f4: String = await _focus_to(t, "status", -1)
+	await _pad(t, JOY_BUTTON_A); await t._wait(2)
+	var open4: bool = ui._modal_name == "status"
+	await _pad(t, JOY_BUTTON_B); await t._wait(3)
+	var back4: bool = ui._modal_name == "pause" and t.get_tree().paused
+	await t._wait(2)
+	await _focus_to(t, "status", -1)
+	await _pad(t, JOY_BUTTON_A); await t._wait(2)
+	var open4b: bool = ui._modal_name == "status"
+	await _pad(t, JOY_BUTTON_START); await t._wait(3)
+	var back4b: bool = ui._modal_name == "pause" and t.get_tree().paused
+	t._ok(open4 and back4 and open4b and back4b, "A1.4 (s4) pad: D-pad to '%s', A opens the status page (%s), B returns to pause (%s); again A (%s), Start returns to pause (%s)" % [f4, open4, back4, open4b, back4b])
+	# leave the pause the way a player does
+	if ui._modal_name == "pause": await t._tap(KEY_ESCAPE)
+	await t._wait_unpaused(30)
+	if t.get_tree().paused: ui.resume()
+	await t._wait(3)
+
+# ---------------- Round 6 A3 part 1: reward voices ----------------
+## The Audio API is always checked (spy: Audio.played_count / Audio._last_names). The run.gd hook-up is MAIN's
+## (spec M3): each "run.gd calls ..." line prints SKIP (never FAIL) while that call is missing on this branch.
+static func _fn_body(src: String, fn: String) -> String:
+	var i := src.find("func " + fn + "(")
+	if i < 0: return ""
+	var j := src.find("\nfunc ", i + 5)
+	return src.substr(i, (j - i) if j > i else 4000)
+
+static func _reward_checks(t, run) -> void:
+	for n in ["door", "choose", "boon", "buy"]:
+		t._ok(Audio.sfx.has(n), "A3: reward voice %s.ogg loaded" % n)
+	for q in Audio._players3d: q.stop()
+	for q in Audio._players: q.stop()
+	# the foes stand still meanwhile (no AI frames, no random rolls, nobody walks into the hero)
+	var frozen := []
+	for e in t.get_tree().get_nodes_in_group("enemy"):
+		if is_instance_valid(e) and e.process_mode != Node.PROCESS_MODE_DISABLED:
+			frozen.append([e, e.process_mode]); e.process_mode = Node.PROCESS_MODE_DISABLED
+	var cam: Camera3D = t.get_viewport().get_camera_3d()
+	var at: Vector3 = _cam_target(cam) if cam else Vector3.ZERO
+	# lit doors: one chime each, 90 ms apart, pitch 1.0 / 1.12 / 1.26
+	var c0 := int(Audio.played_count.get("door", 0))
+	Audio._t += 0.1
+	var pitches := []
+	for i in 3: Audio.reward_door(i, at + Vector3(-3.0 + 3.0 * i, 0, -4))
+	for f in 14:
+		await t._wait(1)
+		for q in Audio._players3d:
+			if q.playing and String(Audio._voice_name.get(q, "")) == "door":
+				var pr := snappedf(q.pitch_scale, 0.001)
+				if not (pr in pitches): pitches.append(pr)
+	pitches.sort()
+	var n_door := int(Audio.played_count.get("door", 0)) - c0
+	var rise: bool = pitches.size() == 3 and pitches[1] / pitches[0] > 1.05 and pitches[2] / pitches[1] > 1.05
+	t._ok(n_door == 3 and rise, "A3: lit doors play `door` once each: %d chimes for 3 doors, pitches %s rising" % [n_door, pitches])
+	var src := FileAccess.get_file_as_string("res://scripts/run.gd")
+	if _fn_body(src, "_light_doors").find("Audio.reward_door(") >= 0: t._ok(true, "A3: run.gd _light_doors calls Audio.reward_door")
+	else: print("  SKIP A3 run.gd _light_doors -> Audio.reward_door: MAIN's call (spec M3) not on this branch")
+	# choose
+	c0 = int(Audio.played_count.get("choose", 0))
+	Audio._t += 0.1
+	Audio.reward_choose()
+	t._ok(int(Audio.played_count.get("choose", 0)) - c0 == 1 and Audio._last_names.back() == "choose", "A3: choose_door plays `choose` (API: played %d)" % (int(Audio.played_count.get("choose", 0)) - c0))
+	if _fn_body(src, "choose_door").find("Audio.reward_choose(") >= 0: t._ok(true, "A3: run.gd choose_door calls Audio.reward_choose")
+	else: print("  SKIP A3 run.gd choose_door -> Audio.reward_choose: MAIN's call (spec M3) not on this branch")
+	# boon: epic is pitched x1.12 and the music dips 4 dB for 0.9 s
+	c0 = int(Audio.played_count.get("boon", 0))
+	Audio._t += 0.1
+	Audio.reward_boon("epic")
+	var bp := 0.0
+	for q in Audio._players:
+		if q.playing and String(Audio._voice_name.get(q, "")) == "boon": bp = q.pitch_scale
+	await t._wait(18)
+	var dk_mid: float = Audio.duck_db()
+	await t._wait(48)
+	var dk_end: float = Audio.duck_db()
+	var n_boon := int(Audio.played_count.get("boon", 0)) - c0
+	t._ok(n_boon == 1 and bp >= 1.12 * 0.95 and dk_mid <= -3.5 and dk_end > -0.5,
+		"A3: _receive plays `boon` and ducks music: played %d at pitch %.2f (epic x1.12), music %.1f dB at 0.3 s, %.1f dB at 1.1 s" % [n_boon, bp, dk_mid, dk_end])
+	if _fn_body(src, "_receive").find("Audio.reward_boon(") >= 0: t._ok(true, "A3: run.gd _receive calls Audio.reward_boon")
+	else: print("  SKIP A3 run.gd _receive -> Audio.reward_boon: MAIN's call (spec M3) not on this branch")
+	# buy
+	c0 = int(Audio.played_count.get("buy", 0))
+	Audio._t += 0.1
+	Audio.reward_buy()
+	t._ok(int(Audio.played_count.get("buy", 0)) - c0 == 1, "A3: purchase plays `buy` (API: played %d)" % (int(Audio.played_count.get("buy", 0)) - c0))
+	if _fn_body(src, "shop_buy").find("Audio.reward_buy(") >= 0: t._ok(true, "A3: run.gd shop_buy calls Audio.reward_buy")
+	else: print("  SKIP A3 run.gd shop_buy -> Audio.reward_buy: MAIN's call (spec M3) not on this branch")
+	for q in Audio._players3d: q.stop()
+	for q in Audio._players: q.stop()
+	for fe in frozen:
+		if is_instance_valid(fe[0]): fe[0].process_mode = fe[1]
 
 # ---------------- A1.2 swing crescent ----------------
 static func _swing_check(t, run) -> void:
