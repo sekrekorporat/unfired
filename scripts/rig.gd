@@ -459,7 +459,7 @@ func _lap(robe: Material, fold: Material) -> void:
 ## `folds` ridges around (every 360/folds deg; 12 -> 6 on the visible half), growing from 0 at the waist to `amp` of
 ## the radius at the hem, ridges one tone and valleys `shade` darker (vertex colour), an uneven hem (+-hem_jit m) and
 ## NO ink pass (round 4's black slashes were the outline catching the inner edges and the leg tubes).
-func _skirt(profile: Array, col: Color, rim := 0.75, folds := 12, amp := 0.09, hem_jit := 0.035, shade := 0.12, seg := 96) -> MeshInstance3D:
+func _skirt(profile: Array, col: Color, rim := 0.75, folds := 12, amp := 0.09, hem_jit := 0.035, shade := 0.18, seg := 96) -> MeshInstance3D:
 	var pr := PackedVector2Array(profile)
 	if pr.size() > 1 and pr[pr.size() - 1].y < pr[0].y: pr.reverse()
 	var ytop := pr[pr.size() - 1].y; var ybot := pr[0].y
